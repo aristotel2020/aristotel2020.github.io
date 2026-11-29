@@ -222,7 +222,7 @@
 
 <div class="pop" id="pBrush">
 <div class="pbcols"><div>
-  <div class="seg" id="brushKind" style="margin-bottom:10px"><button data-k="brush">Round brush</button><button data-k="pencil">Pencil</button></div>
+  <div class="seg" id="brushKind" style="margin-bottom:10px"><button data-k="brush">Round brush</button><button data-k="pencil">Pencil</button><button data-k="fill">Fill brush</button></div>
   <canvas id="sample" title="Test stroke with the current settings: light → full → light pressure"></canvas>
   <div class="hint" id="sampleNote" style="margin:4px 0 10px"></div>
   <h3 id="pbTitle">Brush</h3>
@@ -232,8 +232,14 @@
     <div class="row"><label>Density</label><input type="range" id="rDensity" min="5" max="100"><output id="oDensity"></output></div>
     <div class="hint" style="margin:-4px 0 8px">Density: how much of the paper grain fills in. With Pressure → opacity on, pressing harder fills in more, up to this.</div>
   </div>
-  <div class="row"><label>Hardness</label><input type="range" id="rHard" min="0" max="100"><output id="oHard"></output></div>
-  <div class="row"><label>Flow</label><input type="range" id="rFlow" min="1" max="100"><output id="oFlow"></output></div>
+  <div id="fillRows">
+    <div class="row"><label>Tolerance</label><input type="range" id="rFTol" min="0" max="100"><output id="oFTol"></output></div>
+    <div class="row"><label>Grow</label><input type="range" id="rFGrow" min="0" max="8"><output id="oFGrow"></output></div>
+    <div class="row"><label>Outlines on</label><div class="seg" id="fillRef" style="flex:1"><button data-v="all">All layers</button><button data-v="other">Other layers</button></div></div>
+    <div class="hint" style="margin:-4px 0 8px">Fills from the middle of the brush out to the nearest line, never past it. Tolerance: how different a colour must be to stop the fill. Grow: how far it reaches under the lines' soft edges. Other layers: ignore what is on the layer you fill (lines on their own layer).</div>
+  </div>
+  <div class="row" id="rowHard"><label>Hardness</label><input type="range" id="rHard" min="0" max="100"><output id="oHard"></output></div>
+  <div class="row" id="rowFlow"><label>Flow</label><input type="range" id="rFlow" min="1" max="100"><output id="oFlow"></output></div>
   <div class="row"><label>Spacing</label><input type="range" id="rSpace" min="2" max="60"><output id="oSpace"></output></div>
   <h3 style="margin-top:16px">Stroke (all tools)</h3>
   <div class="row"><label>Smoothing</label><input type="range" id="rSmooth" min="0" max="100"><output id="oSmooth"></output></div>
@@ -333,6 +339,7 @@
     <li>The <b>mirror</b> button flips the view (not the picture). The <b>lock</b> button freezes pan, zoom and rotation.</li>
     <li>Your palm is ignored while the pen is near the screen.</li>
     <li><b>Pencil</b>: tap the brush button again and pick Pencil. It has paper grain. Turn on Pressure → opacity to press lightly for a grainy line and harder to fill it in; with it off, the line is even and Density sets how grainy it is.</li>
+    <li><b>Fill brush</b> (brush settings, or F): colours like a paint bucket, but only inside the brush circle: from the middle of the brush out to the nearest line, never past it. Drag it around inside your line art. It reads the lines from all layers, or from the other layers only. Tolerance sets how different a colour must be to count as a line; Grow tucks the colour under the lines' soft edges.</li>
     <li><b>Brush settings</b>: tap the active brush or eraser button again. A test stroke at the top shows what the brush will paint.</li>
     <li><b>Filters</b> (three-circles button): Gaussian blur and Noise, with a live preview; Apply or Cancel. With a selection, only the selected part of the layer changes. Noise only adds grain where something is painted; "New pattern" rolls a different grain.</li>
     <li><b>Transform</b> (box-with-corners button, or T): moves, scales and rotates the selected part of the layer, or the whole layer with no selection. Drag inside the box to move, corners to scale, edge dots to stretch, the round knob to rotate (snaps at 45°). Two fingers still pan and zoom the view. "Selection outline" moves just the selection, not the pixels.</li>
@@ -340,7 +347,7 @@
     <li><b>Clip ↓</b> (layers panel): the layer only shows where the layer under it has paint, like a mask; you can still paint anywhere on it and turn Clip off again to see everything. Several clipped layers in a row all clip to the first unclipped layer below them. Hiding that layer or lowering its opacity applies to its clipped layers too. <b>Merge ↓</b> on a clipped layer bakes it into the layer below for good (Undo still brings it back).</li>
     <li>Tapping the canvas closes any open panel without painting.</li>
     <li>While you draw, bars and sliders the pen comes near fade away so you can paint under them; they come back when you lift the pen (switch it off in the menu: Hide UI near the pen).</li>
-    <li>Keyboard: B brush, P pencil, E eraser, I eyedropper, S select, M mirror, K lock view, Ctrl+D deselect, Ctrl+Alt+G clip layer, [ ] size, Ctrl+Z / Ctrl+Y, 0 fit, L layers, mouse wheel zoom, Space+drag or middle drag to pan.</li>
+    <li>Keyboard: B brush, P pencil, F fill brush, E eraser, I eyedropper, S select, M mirror, K lock view, Ctrl+D deselect, Ctrl+Alt+G clip layer, [ ] size, Ctrl+Z / Ctrl+Y, 0 fit, L layers, mouse wheel zoom, Space+drag or middle drag to pan.</li>
     <li>Your painting is saved automatically on this device.</li>
   </ul>
   <div class="btns"><button class="btn pri" data-close>OK</button></div>
@@ -382,6 +389,7 @@ const tools = {
   brush:  { size: 14, opacity: 1, flow: 1, hardness: 0.8, spacing: 0.08 },
   pencil: { size: 7, opacity: 0.9, flow: 1, hardness: 0.4, spacing: 0.05, grain: 0.3, grainScale: 1, density: 1 },
   eraser: { size: 50, opacity: 1, flow: 1, hardness: 0.8, spacing: 0.08 },
+  fill:   { size: 300, opacity: 1, flow: 1, hardness: 1, spacing: 0.25, tol: 0.25, grow: 2, ref: 'all' },
 };
 let brushKind = 'brush';                           // what the brush tool paints with: 'brush' (round) or 'pencil'
 const prefs = { smoothing: 0.3, pSize: true, pMin: 0.15, pFlow: false, pOp: false, curve: [[0, 0], [1, 1]], fingerDraw: false,
@@ -473,28 +481,126 @@ function newDoc(w, h, bg) {
   tmp = makeCanvas(w, h); tctx = tmp.getContext('2d');
   sel.active = false; sel.c = null; sel.ctx = null; sel.outline = []; selDraw = null; syncSelBar();
   undoStack.length = 0; redoStack.length = 0; undoPixels = 0; updateUndoBtns();
-  freeComp(); compGen++;
+  freeComp(); compGen++; dropFillRef();
 }
+// Layers only keep the box around what is painted on them. L.canvas covers the doc rect that starts at
+// (L.ox, L.oy) and is the canvas's size; everything outside it is transparent, and an empty layer has a
+// 0×0 canvas. A layer about to change is first opened up to the full canvas size (fullLayer), so painting,
+// filters, transform and undo can treat it as doc-sized. L.bb is where its paint can be (generous: erasing
+// doesn't shrink it). Layers you aren't working on are cut back to their exact painted box while the app
+// is idle (trimSoon), and saves only store that box, so big canvases with many sparse layers stay light.
 function makeLayer(name) {
-  const canvas = makeCanvas(doc.w, doc.h);
-  const L = { id: ++layerSeq, name: name || 'Layer ' + layerSeq, canvas, ctx: canvas.getContext('2d'),
-              visible: true, opacity: 1, clip: false, ver: 0, saveDirty: true, blob: null };   // ver: bumped when its pixels change (except by a stroke)
+  const canvas = makeCanvas(0, 0);
+  const L = { id: ++layerSeq, name: name || 'Layer ' + layerSeq, canvas, ctx: canvas.getContext('2d'), ox: 0, oy: 0, bb: null, exact: true,
+              visible: true, opacity: 1, clip: false, ver: 0, pv: 0, saveDirty: true, blob: undefined };
+  // ver: bumped when its pixels change other than by a stroke; pv: bumped by every stroke
   const k = 60 / Math.max(doc.w, doc.h);
   L.thumb = makeCanvas(Math.max(1, Math.round(doc.w * k)), Math.max(1, Math.round(doc.h * k)));
   L.tctx = L.thumb.getContext('2d');
   L.tw = document.createElement('div'); L.tw.className = 'tw'; L.tw.append(L.thumb);
   return L;
 }
+const layerRect = L => ({ x: L.ox, y: L.oy, w: L.canvas.width, h: L.canvas.height });
+function interRect(a, b) {
+  if (!a || !b) return null;
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y), x1 = Math.min(a.x + a.w, b.x + b.w), y1 = Math.min(a.y + a.h, b.y + b.h);
+  return x1 > x && y1 > y ? { x, y, w: x1 - x, h: y1 - y } : null;
+}
+function unionRect(a, b) {
+  if (!a) return b ? { ...b } : null;
+  if (!b) return { ...a };
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+const docRect = () => ({ x: 0, y: 0, w: doc.w, h: doc.h });
+function growBB(L, r) { L.bb = interRect(unionRect(L.bb, r), docRect()); L.exact = false; }
+function setLayerCanvas(L, c, ox, oy) {
+  if (L.canvas !== c) L.canvas.width = 0;          // free the old pixels now rather than whenever GC runs
+  L.canvas = c; L.ctx = c.getContext('2d'); L.ox = ox; L.oy = oy;
+}
+function fullLayer(L) {                         // open a layer up to the full canvas before changing it
+  if (L.ox === 0 && L.oy === 0 && L.canvas.width === doc.w && L.canvas.height === doc.h) return L;
+  const c = makeCanvas(doc.w, doc.h);
+  if (L.canvas.width) c.getContext('2d').drawImage(L.canvas, L.ox, L.oy);
+  setLayerCanvas(L, c, 0, 0); L.exact = false;
+  return L;
+}
+function layerCrop(L, r) {                      // a copy of doc rect r of the layer (transparent where it has nothing)
+  const c = makeCanvas(r.w, r.h), i = interRect(r, layerRect(L));
+  if (i) c.getContext('2d').drawImage(L.canvas, i.x - L.ox, i.y - L.oy, i.w, i.h, i.x - r.x, i.y - r.y, i.w, i.h);
+  return c;
+}
+// Cut the layer back to doc rect r (null: empty). The box is padded a little and lined up on a 16 px grid,
+// so the layer looks exactly the same on screen when zoomed (filtering at its edges, mipmaps).
+function trimTo(L, r) {
+  r = interRect(r, layerRect(L));
+  if (!r) { setLayerCanvas(L, makeCanvas(0, 0), 0, 0); return; }
+  const x0 = Math.max(0, Math.floor((r.x - 4) / 16) * 16), y0 = Math.max(0, Math.floor((r.y - 4) / 16) * 16);
+  const x1 = Math.min(doc.w, Math.ceil((r.x + r.w + 4) / 16) * 16), y1 = Math.min(doc.h, Math.ceil((r.y + r.h + 4) / 16) * 16);
+  if (x0 === L.ox && y0 === L.oy && x1 - x0 === L.canvas.width && y1 - y0 === L.canvas.height) return;
+  setLayerCanvas(L, layerCrop(L, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }), x0, y0);
+}
+// Tight box around the non-transparent pixels of canvas src within its rect r (src pixels), offset by (dx, dy).
+// Reads the pixels back from the GPU through a throwaway canvas, so src itself stays fast to draw.
+function pixelBounds(src, r, dx = 0, dy = 0) {
+  if (!r || !r.w || !r.h) return null;
+  const t = makeCanvas(r.w, r.h), x = t.getContext('2d', { willReadFrequently: true });
+  x.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+  const w = r.w, h = r.h, d = new Uint32Array(x.getImageData(0, 0, w, h).data.buffer);
+  t.width = 0;
+  let y0 = 0, y1 = h - 1;
+  const rowEmpty = y => { for (let i = y * w, e = i + w; i < e; i++) if (d[i] >>> 24) return false; return true; };
+  while (y0 < h && rowEmpty(y0)) y0++;
+  if (y0 === h) return null;
+  while (rowEmpty(y1)) y1--;
+  let x0 = w, x1 = -1;
+  for (let y = y0; y <= y1; y++) {
+    const row = y * w;
+    for (let i = 0; i < x0; i++) if (d[row + i] >>> 24) { x0 = i; break; }
+    for (let i = w - 1; i > x1; i--) if (d[row + i] >>> 24) { x1 = i; break; }
+  }
+  return { x: r.x + x0 + dx, y: r.y + y0 + dy, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+function layerBounds(L) {                       // the exact painted box of a layer, in doc coordinates
+  const r = interRect(L.bb, layerRect(L));
+  return r && pixelBounds(L.canvas, { x: r.x - L.ox, y: r.y - L.oy, w: r.w, h: r.h }, L.ox, L.oy);
+}
+function trimExact(L) { const b = layerBounds(L); trimTo(L, b); L.bb = b; L.exact = true; }
+// Layers you aren't working on are trimmed one at a time, while nothing is being drawn.
+let trimT = 0;
+function trimSoon(ms = 1200) { clearTimeout(trimT); trimT = setTimeout(trimIdle, ms); }
+function trimIdle() {
+  // (not while drawing, and not while the pen or mouse is moving over the canvas: a stroke may be coming)
+  if (stroke || xf || fx || selDraw || penDown || now() - lastMove < 800) return trimSoon(600);
+  const act = activeLayer(), L = doc.layers.find(L => L !== act && !L.exact);
+  if (!L) return;
+  trimExact(L);
+  trimSoon(250);
+}
+function snapLayer(L) {                         // the layer's pixels (just its painted box), for undo
+  const r = interRect(L.bb, layerRect(L));
+  return r ? { c: layerCrop(L, r), x: r.x, y: r.y } : { c: null, x: 0, y: 0 };
+}
+function restoreLayer(L, s) {
+  if (s.c) { setLayerCanvas(L, layerCrop({ canvas: s.c, ox: s.x, oy: s.y }, { x: s.x, y: s.y, w: s.c.width, h: s.c.height }), s.x, s.y); L.bb = { x: s.x, y: s.y, w: s.c.width, h: s.c.height }; }
+  else { setLayerCanvas(L, makeCanvas(0, 0), 0, 0); L.bb = null; }
+  L.exact = false; L.ver++; L.saveDirty = true; updateThumb(L);
+}
+const snapPx = s => s.c ? s.c.width * s.c.height : 0;
 function updateThumb(L) {
   L.tctx.clearRect(0, 0, L.thumb.width, L.thumb.height);
-  L.tctx.drawImage(L.canvas, 0, 0, L.thumb.width, L.thumb.height);
+  if (!L.canvas.width) return;
+  const kx = L.thumb.width / doc.w, ky = L.thumb.height / doc.h;
+  L.tctx.drawImage(L.canvas, L.ox * kx, L.oy * ky, L.canvas.width * kx, L.canvas.height * ky);
 }
 const activeLayer = () => doc.layers[doc.active];
-function changed() { buildLayers(); needRender = true; scheduleSave(); }
+function changed() { buildLayers(); needRender = true; scheduleSave(); trimSoon(); }
 function insertLayer(L, idx) { doc.layers.splice(idx, 0, L); doc.active = idx; changed(); }
 function removeLayer(idx) { const [L] = doc.layers.splice(idx, 1); doc.active = clamp(idx - 1, 0, doc.layers.length - 1); changed(); return L; }
 function putPixels(L, c, x, y) {
+  fullLayer(L);
   L.ctx.clearRect(x, y, c.width, c.height); L.ctx.drawImage(c, x, y);
+  growBB(L, { x, y, w: c.width, h: c.height });
   L.saveDirty = true; updateThumb(L); L.ver++;
 }
 
@@ -676,6 +782,11 @@ function spacingAt(p) { return Math.max(0.35, radiusAt(p) * 2 * stroke.ts.spacin
 
 function dab(x, y, p) {
   const st = stroke;
+  if (st.fill) {                               // the fill brush floods later (runFill), from the path since its last dab
+    const f = st.fill, px = f.lx ?? x, py = f.ly ?? y; f.lx = x; f.ly = y;
+    f.q.push(x, y, Math.max(0.5, radiusAt(p)), st.ts.flow * (prefs.pFlow ? p : 1), prefs.pOp ? Math.max(1, Math.round(p * 32)) / 32 : 1, px, py);
+    return;
+  }
   let r = radiusAt(p), a = st.ts.flow * (prefs.pFlow ? p : 1);
   if (r < 0.5) { a *= r / 0.5; r = 0.5; }
   if (a <= 0.002) return;
@@ -743,6 +854,302 @@ function evPressure(e) {
   lastPenPressure = Math.max(lastPenPressure, e.pressure || 0);
   return pressureCurve(e.pressure || 0);
 }
+// ---------------------------------------------------------------- fill brush
+// A paint bucket that only works inside the brush circle. At every dab it floods outward from the
+// centre over pixels that look like the spot where the stroke started (within Tolerance) and stops at
+// anything else, such as an outline, so the colour never goes past a line, however big the brush.
+// It looks at the painting as you see it ("All layers") or at every layer except the one you paint on
+// ("Other layers"), read once when the stroke starts. Grow pushes the fill a few pixels under the soft
+// edges of the lines so no pale fringe is left. The flood runs on the CPU over typed arrays, a few dabs
+// per frame within a time budget, so a quick stroke with a huge brush catches up over a frame or two
+// instead of stalling the pen.
+// Reading pixels back from the GPU blocks until the GPU has finished everything queued, which can take
+// tens of ms (more when another app is busy on the GPU), so it is kept off pen-down and pen-up: the copy
+// is refreshed in the background shortly after the painting changes, only where it changed, and a fill
+// stroke updates it directly from the colour it just laid down.
+const fillRef = { key: '', pv: -1, data: null, w: 0, h: 0, dirty: null };
+function fillRefKey(mode) {
+  const act = activeLayer();
+  let s = mode + '|' + doc.w + 'x' + doc.h + '|' + doc.bg + '|' + compGen + '|' + doc.active + '|';
+  for (const L of doc.layers) {
+    if (L === act && mode === 'other') { s += 'A,'; continue; }
+    s += L.id + '.' + L.ver + '.' + (L === act ? '' : L.pv) + (L.visible ? '' : 'h') + (L.clip ? 'c' : '') + L.opacity + ',';
+  }
+  return s;
+}
+function readComposite(r, without) {            // RGBA of doc rect r as the painting looks (optionally without one layer)
+  const c = makeCanvas(r.w, r.h), x = c.getContext('2d');
+  x.setTransform(1, 0, 0, 1, -r.x, -r.y);
+  x.fillStyle = doc.bg; x.fillRect(r.x, r.y, r.w, r.h);
+  let g = null;
+  const getG = () => { if (!g) { g = makeCanvas(r.w, r.h).getContext('2d'); g.setTransform(1, 0, 0, 1, -r.x, -r.y); } return g; };
+  const vis = without && without.visible;
+  if (without) without.visible = false;
+  try { if (doc.layers.length) drawRange(x, 0, doc.layers.length - 1, getG, r); }
+  finally { if (without) without.visible = vis; }
+  const d = x.getImageData(0, 0, r.w, r.h).data;
+  c.width = 0; if (g) g.canvas.width = 0;
+  return d;
+}
+function getFillRef(mode) {
+  const key = fillRefKey(mode), act = activeLayer();
+  if (fillRef.key !== key) {
+    fillRef.data = null;                         // let the old copy go before reading a new one
+    fillRef.data = readComposite(docRect(), mode === 'other' ? act : null);
+    fillRef.key = key; fillRef.pv = act.pv; fillRef.w = doc.w; fillRef.h = doc.h; fillRef.dirty = null;
+  } else if (mode === 'all' && fillRef.pv !== act.pv) {
+    // only strokes on this layer changed it since: read back just where they went
+    const r = fillRef.dirty && clampBB({ x0: fillRef.dirty.x, y0: fillRef.dirty.y, x1: fillRef.dirty.x + fillRef.dirty.w, y1: fillRef.dirty.y + fillRef.dirty.h });
+    if (r) {
+      const d = readComposite(r, null), W = fillRef.w;
+      for (let y = 0; y < r.h; y++) fillRef.data.set(d.subarray(y * r.w * 4, (y + 1) * r.w * 4), ((r.y + y) * W + r.x) * 4);
+    }
+    fillRef.pv = act.pv; fillRef.dirty = null;
+  }
+  return fillRef.data;
+}
+function dropFillRef() { fillRef.data = null; fillRef.key = ''; fillRef.dirty = null; }
+// A stroke on the layer being filled (in "All layers" mode) changes the copy: a fill stroke patches it right
+// away from the coverage it computed (its colour over what was there, where it flooded); any other stroke
+// just marks its box, to be read back in the background.
+function strokeDoneForFill(st, r) {
+  if (!fillRef.data || st.L !== activeLayer() || fillRef.key !== fillRefKey('all')) return;
+  const F = st.fill;
+  if (F && F.all && F.cov) {
+    const d = fillRef.data, cov = F.cov, W = fillRef.w, [fr, fg, fb] = F.frgb, k = st.ts.opacity * st.L.opacity / 255;
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x, p = y * W + x; x < r.x + r.w; x++, p++) {
+      const c = cov[p]; if (!c || F.ok[p] !== 1) continue;      // not the line pixels it grew under
+      const a = c * k, i = p * 4;
+      d[i] += (fr - d[i]) * a; d[i + 1] += (fg - d[i + 1]) * a; d[i + 2] += (fb - d[i + 2]) * a;
+    }
+  } else fillRef.dirty = unionRect(fillRef.dirty, r);
+  if (!fillRef.dirty) fillRef.pv = st.L.pv;       // nothing left to read back: the copy is up to date
+}
+let fillRefT = 0;
+function fillRefSoon() {                         // keep the fill brush's copy of the painting ready, in the background
+  clearTimeout(fillRefT);
+  if (tool !== 'brush' || brushKind !== 'fill') return;
+  fillRefT = setTimeout(() => {
+    if (stroke || xf || fx || selDraw) return fillRefSoon();
+    if (tool === 'brush' && brushKind === 'fill' && doc.layers.length) getFillRef(tools.fill.ref);
+  }, 350);
+}
+// Big work buffers are kept between strokes (a 4 MB-per-megapixel allocation at every pen-down would
+// show up as a stall); the brush-settings test stroke gets its own small ones.
+const fillPool = {};
+function poolArr(key, Type, n) { let a = fillPool[key]; if (!a || a.length !== n) a = fillPool[key] = new Type(n); else a.fill(0); return a; }
+function makeFill(ref, ts, col, W, H, mask, sample) {
+  const n = W * H, [fr, fg, fb] = hexRgb(col), all = ts.ref !== 'other', t = 12;
+  return { ref, W, H, seed: null, tol: Math.round(ts.tol * 255), grow: Math.round(ts.grow), all, mask, sample, frgb: [fr, fg, fb],
+           r0: 1, r1: 0, g0: 1, g1: 0, b0: 1, b1: 0,          // the seed's colour range (empty until there is a seed)
+           // pixels already your fill colour can be crossed (All layers: your own earlier fill is on the copy)
+           fr0: all ? fr - t : 1, fr1: all ? fr + t : 0, fg0: fg - t, fg1: fg + t, fb0: fb - t, fb1: fb + t,
+           ok: sample ? new Uint8Array(n) : poolArr('ok', Uint8Array, n),       // 0 unknown, 1 fillable, 2 a line
+           cov: sample ? new Uint8Array(n) : poolArr('cov', Uint8Array, n),     // how strongly this stroke painted each pixel
+           q: [], qi: 0, job: null, deadline: Infinity, lx: null, ly: null, vis: null, stack: null, rim: null, rim2: null, lo: null, hi: null, img: null, px: null, scr: null, sx: null };
+}
+// The colour to fill over is the one where the stroke starts, as long as that spot is flat (not on a line).
+// A stroke that starts on your own fill colour ("All layers") fills over the paper colour: it runs through
+// your earlier fill and on into the unfilled paper next to it, up to the lines.
+function fillSeed(F, x, y) {
+  const W = F.W, d = F.ref, i = (y * W + x) * 4, [fr, fg, fb] = F.frgb;
+  let r = d[i], g = d[i + 1], b = d[i + 2];
+  const near = (r, g, b) => Math.max(Math.abs(r - fr), Math.abs(g - fg), Math.abs(b - fb)) <= 12;
+  if (F.all && near(r, g, b)) {
+    [r, g, b] = hexRgb(doc.bg);
+    if (near(r, g, b)) return false;             // painting in the paper colour itself: wait for a spot that isn't
+  } else for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    const j = (clamp(y + dy, 0, F.H - 1) * W + clamp(x + dx, 0, W - 1)) * 4;
+    if (Math.max(Math.abs(d[j] - r), Math.abs(d[j + 1] - g), Math.abs(d[j + 2] - b)) > F.tol) return false;
+  }
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    const j = (clamp(y + dy, 0, F.H - 1) * W + clamp(x + dx, 0, W - 1)) * 4;
+    if (Math.max(Math.abs(d[j] - r), Math.abs(d[j + 1] - g), Math.abs(d[j + 2] - b)) > F.tol) return false;
+  }
+  F.seed = [r, g, b];
+  F.r0 = r - F.tol; F.r1 = r + F.tol; F.g0 = g - F.tol; F.g1 = g + F.tol; F.b0 = b - F.tol; F.b1 = b + F.tol;
+  F.ok.fill(0);                                  // pixels judged before there was a seed are judged again
+  return true;
+}
+// One dab: flood inside the circle of radius R around (cx, cy), starting from every point the pen passed
+// since the last dab (from (px, py) on), so narrow gaps it crossed in between are caught too. Only
+// pixels this stroke hasn't already painted as strongly are sent to the GPU. Returns the doc rect painted.
+// It is a generator that pauses (yield) whenever this frame's time is up (F.deadline) and carries on in
+// the next frame, so a huge brush never makes the app miss frames; the pen keeps drawing meanwhile.
+function fillDab(F, ...a) { const g = fillJob(F, ...a), d = F.deadline; F.deadline = Infinity; let r; while (!(r = g.next()).done); F.deadline = d; return r.value; }
+function* fillJob(F, cx, cy, R, alpha, level, pcx, pcy) {
+  const W = F.W, H = F.H;
+  const Re = R + 0.5, Ri = Math.max(0, R - 0.5);
+  const x0 = Math.max(0, Math.floor(cx - Re)), x1 = Math.min(W - 1, Math.ceil(cx + Re));
+  const y0 = Math.max(0, Math.floor(cy - Re)), y1 = Math.min(H - 1, Math.ceil(cy + Re));
+  if (x1 < x0 || y1 < y0) return null;
+  const ww = x1 - x0 + 1, hh = y1 - y0 + 1, n = ww * hh;
+  if (!F.vis || F.vis.length < n) {
+    const key = F.sample ? null : 'w' + n;
+    if (key && fillPool.visN >= n) { F.vis = fillPool.vis; F.stack = fillPool.stack; F.rim = fillPool.rim; F.rim2 = fillPool.rim2; }
+    else {
+      F.vis = new Uint8Array(n); F.stack = new Int32Array(Math.max(4096, n)); F.rim = new Int32Array(n); F.rim2 = new Int32Array(n);
+      if (key) Object.assign(fillPool, { visN: n, vis: F.vis, stack: F.stack, rim: F.rim, rim2: F.rim2 });
+    }
+  }
+  if (!F.lo || F.lo.length < hh) { F.lo = new Int32Array(hh); F.hi = new Int32Array(hh); }
+  const vis = F.vis, lo = F.lo, hi = F.hi, ok = F.ok, cov = F.cov;
+  let stack = F.stack;
+  vis.fill(0, 0, n);
+  for (let j = 0; j < hh; j++) {                 // each row's span inside the circle (pixel centres)
+    const dy = y0 + j + 0.5 - cy, h2 = Re * Re - dy * dy;
+    if (h2 < 0) { lo[j] = 1; hi[j] = 0; continue; }
+    const hw = Math.sqrt(h2);
+    lo[j] = Math.max(x0, Math.ceil(cx - hw - 0.5)); hi[j] = Math.min(x1, Math.floor(cx + hw - 0.5));
+  }
+  // Seeds: points along the pen's path from the last dab to this one.
+  const len = Math.hypot(cx - pcx, cy - pcy), steps = Math.max(1, Math.ceil(len / 3)), seeds = [];
+  for (let s = 0; s <= steps; s++) {
+    const x = Math.floor(pcx + (cx - pcx) * s / steps), y = Math.floor(pcy + (cy - pcy) * s / steps);
+    if (y < y0 || y > y1 || x < lo[y - y0] || x > hi[y - y0]) continue;
+    if (!F.seed) fillSeed(F, x, y);
+    seeds.push(x, y);
+  }
+  if (!seeds.length) return null;
+  // Judge every not-yet-judged pixel in the circle in one tight pass (1 = can be filled, 2 = a line).
+  {
+    const d = F.ref32 ||= new Uint32Array(F.ref.buffer, F.ref.byteOffset, W * H);
+    const r0 = F.r0, r1 = F.r1, g0 = F.g0, g1 = F.g1, b0 = F.b0, b1 = F.b1;
+    const q0 = F.fr0, q1 = F.fr1, h0 = F.fg0, h1 = F.fg1, k0 = F.fb0, k1 = F.fb1;
+    for (let j = 0; j < hh; j++) {
+      const P = (y0 + j) * W;
+      for (let p = P + lo[j], e = P + hi[j]; p <= e; p++) {
+        if (ok[p]) continue;
+        const v = d[p], r = v & 255, g = (v >>> 8) & 255, b = (v >>> 16) & 255;
+        ok[p] = (r >= r0 && r <= r1 && g >= g0 && g <= g1 && b >= b0 && b <= b1) || (r >= q0 && r <= q1 && g >= h0 && g <= h1 && b >= k0 && b <= k1) ? 1 : 2;
+      }
+      if ((j & 15) === 15 && now() > F.deadline) yield;
+    }
+  }
+  let sp = 0;
+  for (let i = 0; i < seeds.length; i += 2) {    // (the ones on a line are skipped)
+    const x = seeds[i], y = seeds[i + 1];
+    if (vis[(y - y0) * ww + x - x0] || ok[y * W + x] !== 1) continue;
+    if (sp + 2 > stack.length) { const s2 = new Int32Array(stack.length * 2); s2.set(stack); stack = s2; }
+    stack[sp++] = x; stack[sp++] = y;
+  }
+  if (!sp) return null;
+  // Scanline flood. vis: 1 = filled, 2 = line pixel next to the fill (for Grow), 3 = grown under a line.
+  let nr = 0, bx0 = Infinity, bx1 = -1, by0 = Infinity, by1 = -1;
+  const rim = F.rim, grow = F.grow;
+  const edge = (x, y) => {                       // a line pixel touching the fill: remember it for Grow
+    const k = (y - y0) * ww + x - x0;
+    if (!vis[k]) { vis[k] = 2; if (grow) rim[nr++] = k; }
+  };
+  let it = 0;
+  while (sp) {
+    if ((++it & 255) === 0 && now() > F.deadline) yield;
+    const y = stack[--sp], x = stack[--sp], j = y - y0, row = j * ww - x0;
+    if (vis[row + x] === 1) continue;
+    const rowP = y * W, L0 = lo[j], H0 = hi[j];
+    let l = x, r = x;
+    while (l > L0 && vis[row + l - 1] !== 1) { if (ok[rowP + l - 1] === 1) l--; else { edge(l - 1, y); break; } }
+    while (r < H0 && vis[row + r + 1] !== 1) { if (ok[rowP + r + 1] === 1) r++; else { edge(r + 1, y); break; } }
+    for (let i = l; i <= r; i++) vis[row + i] = 1;
+    if (l < bx0) bx0 = l; if (r > bx1) bx1 = r; if (y < by0) by0 = y; if (y > by1) by1 = y;
+    for (let ny = y - 1; ny <= y + 1; ny += 2) {
+      if (ny < y0 || ny > y1) continue;
+      const nj = ny - y0, nrow = nj * ww - x0, nP = ny * W, a = Math.max(l, lo[nj]), b = Math.min(r, hi[nj]);
+      let run = false;
+      for (let i = a; i <= b; i++) {
+        const v = vis[nrow + i];
+        if (v === 1) { run = false; continue; }
+        if (ok[nP + i] === 1) {
+          if (!run) {
+            if (sp + 2 > stack.length) { const s2 = new Int32Array(stack.length * 2); s2.set(stack); stack = s2; }
+            stack[sp++] = i; stack[sp++] = ny; run = true;
+          }
+        } else { run = false; if (!v) edge(i, ny); }
+      }
+    }
+  }
+  if (stack !== F.stack) { F.stack = stack; if (!F.sample) fillPool.stack = stack; }
+  if (bx1 < 0) return null;
+  // Grow: spread into the line pixels next to the fill, one ring per step, staying inside the circle.
+  if (grow && nr) {
+    let cur = rim, cn = nr, nxt = F.rim2;
+    for (let g = 0; g < grow && cn; g++) {
+      let nn = 0;
+      for (let q = 0; q < cn; q++) {
+        const k = cur[q]; vis[k] = 3;
+        const kx = k % ww, ky = (k - kx) / ww, X = kx + x0, Y = ky + y0;
+        if (X < bx0) bx0 = X; if (X > bx1) bx1 = X; if (Y < by0) by0 = Y; if (Y > by1) by1 = Y;
+        if (g + 1 === grow) continue;
+        const P = Y * W + X;
+        if (kx > 0 && X - 1 >= lo[ky] && !vis[k - 1] && ok[P - 1] === 2) { vis[k - 1] = 2; nxt[nn++] = k - 1; }
+        if (kx < ww - 1 && X + 1 <= hi[ky] && !vis[k + 1] && ok[P + 1] === 2) { vis[k + 1] = 2; nxt[nn++] = k + 1; }
+        if (ky > 0 && X >= lo[ky - 1] && X <= hi[ky - 1] && !vis[k - ww] && ok[P - W] === 2) { vis[k - ww] = 2; nxt[nn++] = k - ww; }
+        if (ky < hh - 1 && X >= lo[ky + 1] && X <= hi[ky + 1] && !vis[k + ww] && ok[P + W] === 2) { vis[k + ww] = 2; nxt[nn++] = k + ww; }
+      }
+      const t = cur; cur = nxt; nxt = t; cn = nn;
+    }
+  }
+  // Coverage of each painted pixel (the circle's edge anti-aliased); keep only what is new for this stroke.
+  const lvA = F.mask ? Math.round(clamp(level, 0, 1) * 255) : Math.round(clamp(alpha, 0, 1) * 255), Ri2 = Ri * Ri;
+  let nx0 = Infinity, nx1 = -1, ny0 = Infinity, ny1 = -1;
+  for (let y = by0; y <= by1; y++) {
+    if ((y & 31) === 0 && now() > F.deadline) yield;
+    const row = (y - y0) * ww - x0, P = y * W, dy = y + 0.5 - cy, dy2 = dy * dy;
+    for (let x = bx0; x <= bx1; x++) {
+      const v = vis[row + x];
+      if (v !== 1 && v !== 3) continue;
+      const dx = x + 0.5 - cx, d2 = dx * dx + dy2;
+      const a = d2 <= Ri2 ? lvA : Math.round(clamp(Re - Math.sqrt(d2), 0, 1) * lvA);
+      if (a > cov[P + x]) {
+        cov[P + x] = a; vis[row + x] = 4;           // 4: new this dab
+        if (x < nx0) nx0 = x; if (x > nx1) nx1 = x; if (y < ny0) ny0 = y; if (y > ny1) ny1 = y;
+      }
+    }
+  }
+  if (nx1 < 0) return null;                        // nothing new: the earlier dabs already covered it
+  // The stroke buffer holds nothing but this stroke's fill, so its pixels are known exactly (the colour at
+  // coverage cov, or a grey level of cov for Pressure → opacity): the changed box is written straight in.
+  const bw = nx1 - nx0 + 1, bh = ny1 - ny0 + 1;
+  let img = F.img || (!F.sample && fillPool.img);
+  if (!img || img.width < bw || img.height < bh) {
+    img = new ImageData(Math.max(bw, img ? img.width : 0), Math.max(bh, img ? img.height : 0));
+    if (!F.sample) fillPool.img = img;
+  }
+  F.img = img;
+  const px = new Uint32Array(img.data.buffer), iw = img.width;
+  const [cr, cg, cb] = F.frgb, rgb = (cb << 16) | (cg << 8) | cr;
+  for (let y = ny0; y <= ny1; y++) {
+    if ((y & 31) === 0 && now() > F.deadline) yield;
+    const o = (y - ny0) * iw - nx0, P = y * W;
+    if (F.mask) for (let x = nx0; x <= nx1; x++) { const a = cov[P + x]; px[o + x] = ((255 << 24) | (a << 16) | (a << 8) | a) >>> 0; }
+    else for (let x = nx0; x <= nx1; x++) px[o + x] = ((cov[P + x] << 24) | rgb) >>> 0;
+  }
+  bctx.putImageData(img, nx0, ny0, 0, 0, bw, bh);
+  return { x: nx0, y: ny0, w: bw, h: bh };
+}
+// Run queued fill dabs: all of them when the stroke ends, otherwise for at most ~6 ms this frame (a dab
+// that isn't finished carries on in the next frame).
+function runFill(st, all) {
+  const F = st.fill, q = F.q;
+  F.deadline = all ? Infinity : now() + 6;
+  for (;;) {
+    if (!F.job) {
+      if (F.qi >= q.length) { q.length = 0; F.qi = 0; break; }
+      const i = F.qi; F.qi += 7;
+      F.job = fillJob(F, q[i], q[i + 1], q[i + 2], q[i + 3], q[i + 4], q[i + 5], q[i + 6]);
+    }
+    const res = F.job.next();
+    if (!res.done) break;                        // out of time: carry on next frame
+    F.job = null;
+    const r = res.value;
+    if (r) for (const b of [st.bb, st.dirty]) {
+      if (r.x < b.x0) b.x0 = r.x; if (r.y < b.y0) b.y0 = r.y;
+      if (r.x + r.w > b.x1) b.x1 = r.x + r.w; if (r.y + r.h > b.y1) b.y1 = r.y + r.h;
+    }
+    if (now() > F.deadline) break;
+  }
+}
+
 // ---------------------------------------------------------------- auto-hide UI while drawing
 // During a stroke or a selection drag, each bar or slider the pointer comes within FADE_NEAR px of
 // fades out (quickly), so the whole screen can be used as canvas. Coming back is deliberately shy:
@@ -799,7 +1206,10 @@ function strokeInput(e) {
 function beginStroke(e, t) {
   const L = activeLayer();
   if (!L.visible) { toast('This layer is hidden'); return false; }
-  const pencil = t === 'brush' && brushKind === 'pencil', ts = pencil ? tools.pencil : tools[t];
+  fullLayer(L);
+  const pencil = t === 'brush' && brushKind === 'pencil', fillB = t === 'brush' && brushKind === 'fill';
+  const ts = pencil ? tools.pencil : fillB ? tools.fill : tools[t];
+  const ref = fillB ? getFillRef(ts.ref) : null;       // what the fill brush looks at, before anything changes
   ensureSprite(t, ts);
   snapCtx.globalCompositeOperation = 'copy'; snapCtx.drawImage(L.canvas, 0, 0); snapCtx.globalCompositeOperation = 'source-over';
   const pop = prefs.pOp && !pencil, mask = pop || pencil, col = t === 'eraser' ? '#000' : colorHex();
@@ -808,13 +1218,16 @@ function beginStroke(e, t) {
   else { bctx.clearRect(0, 0, doc.w, doc.h); bctx.fillStyle = col; }
   stroke = { L, t, ts, pop, pencil, mask, col, hard: ts.hardness >= 0.99, pts: [], sm: null, raw: null, last: null, toNext: 0,
              minD: 0.4 / V.s, bb: emptyBB(), dirty: emptyBB(), id: e.pointerId, ptype: e.pointerType, sx: e.clientX, sy: e.clientY };
+  if (fillB) stroke.fill = makeFill(ref, ts, col, doc.w, doc.h, mask);
   if (t === 'brush') addRecent(colorHex());
   uiFadeStart();
   strokeInput(e);
   return true;
 }
 function flushStroke() {
-  const st = stroke, r = clampBB(st.dirty);
+  const st = stroke;
+  if (st.fill) runFill(st, st.ending);
+  const r = clampBB(st.dirty);
   st.dirty = emptyBB();
   if (!r) return;
   let src = buf;
@@ -857,10 +1270,12 @@ function markDamage(r) {                     // only this doc-space box changed:
 function endStroke() {
   const st = stroke; if (!st) return;
   uiFadeEnd();
+  st.ending = true;                             // the fill brush finishes every dab it still has queued
   if (st.raw && st.pts.length) {               // catch up with the pen (smoothing lag) and finish the curve
     pushPoint({ ...st.raw });
     const q = st.pts[st.pts.length - 1];
     walkTo(q.x, q.y, q.p);
+    if (st.fill && (st.fill.lx !== q.x || st.fill.ly !== q.y)) dab(q.x, q.y, q.p);   // fill right up to where the pen lifted
   }
   flushStroke();
   stroke = null;
@@ -869,7 +1284,9 @@ function endStroke() {
   if (!r) return;
   const L = st.L, before = crop(snap, r.x, r.y, r.w, r.h), after = crop(L.canvas, r.x, r.y, r.w, r.h);
   pushUndo({ px: r.w * r.h * 2, undo() { putPixels(L, before, r.x, r.y); }, redo() { putPixels(L, after, r.x, r.y); } });
-  L.saveDirty = true; updateThumb(L); scheduleSave();
+  if (st.t === 'eraser') L.exact = false; else growBB(L, r);
+  L.pv++; L.saveDirty = true; updateThumb(L); scheduleSave();
+  strokeDoneForFill(st, r);
 }
 function cancelStroke() {
   const st = stroke; if (!st) return;
@@ -909,7 +1326,7 @@ function renderSample() {
     Lc.clearRect(0, 0, W, H);
     if (t === 'eraser') { Lc.fillStyle = '#8b909a'; Lc.fillRect(0, 0, W, H); }   // the eraser rubs out a grey band
     snapCtx.globalCompositeOperation = 'copy'; snapCtx.drawImage(S.L, 0, 0); snapCtx.globalCompositeOperation = 'source-over';
-    const pencil = kind === 'pencil', pop = prefs.pOp && !pencil, mask = pop || pencil, col = t === 'eraser' ? '#000' : colorHex();
+    const pencil = kind === 'pencil', fillK = kind === 'fill', pop = prefs.pOp && !pencil, mask = pop || pencil, col = t === 'eraser' ? '#000' : colorHex();
     ensureSprite(t, ts);
     bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1;
     if (mask) { bctx.fillStyle = '#000'; bctx.fillRect(0, 0, W, H); bctx.globalCompositeOperation = 'lighten'; }
@@ -917,6 +1334,17 @@ function renderSample() {
     stroke = { L: { ctx: Lc, canvas: S.L }, t, ts, pop, pencil, mask, col, hard: ts.hardness >= 0.99, pts: [], sm: null, raw: null,
                last: null, toNext: 0, minD: 0.4, bb: emptyBB(), dirty: emptyBB(), id: -1 };
     const pad = ts.size * 0.6 + 8, amp = Math.max(0, H / 2 - pad) * 0.8, n = 160;
+    if (fillK) {                                 // an outline (and a ring inside it) for the fill to stop at
+      const lc = (S.lines ||= makeCanvas(W, H)), lx = lc.getContext('2d');
+      if (lc.width !== W || lc.height !== H) { lc.width = W; lc.height = H; }
+      lx.clearRect(0, 0, W, H); lx.strokeStyle = '#1d1d1f'; lx.lineWidth = 3 / k;
+      lx.beginPath(); lx.roundRect(pad * 0.5, H * 0.2, W - pad, H * 0.6, H * 0.25); lx.stroke();
+      lx.beginPath(); lx.arc(W * 0.6, H * 0.5, H * 0.1, 0, TAU); lx.stroke();
+      const rc = makeCanvas(W, H), rx = rc.getContext('2d');
+      rx.fillStyle = doc.bg; rx.fillRect(0, 0, W, H); rx.drawImage(lc, 0, 0);
+      stroke.fill = makeFill(rx.getImageData(0, 0, W, H).data, ts, col, W, H, mask, true); stroke.ending = true;
+      rc.width = 0;
+    }
     for (let i = 0; i <= n; i++) {
       const f = i / n;
       addRaw(pad + (W - 2 * pad) * f, H / 2 - Math.sin(f * TAU) * amp, pressureCurve(0.04 + 0.96 * Math.sin(f * Math.PI)));
@@ -934,7 +1362,8 @@ function renderSample() {
   c.fillStyle = doc.bg; c.fillRect(0, 0, DW, DH);
   c.imageSmoothingEnabled = k < 1; c.imageSmoothingQuality = 'high';
   c.drawImage(S.L, 0, 0, W, H, 0, 0, W * k * d, H * k * d);
-  $('#sampleNote').textContent = k < 1 ? `Test stroke, shown at ${Math.round(k * 100)}% (brush is ${ts.size} px)` : 'Test stroke at 100%: light → full → light pen pressure';
+  if (kind === 'fill' && S.lines) c.drawImage(S.lines, 0, 0, W, H, 0, 0, W * k * d, H * k * d);
+  $('#sampleNote').textContent = kind === 'fill' ? 'Test stroke inside an outline: the fill stops at the lines' + (k < 1 ? ` (shown at ${Math.round(k * 100)}%)` : '') : k < 1 ? `Test stroke, shown at ${Math.round(k * 100)}% (brush is ${ts.size} px)` : 'Test stroke at 100%: light → full → light pen pressure';
 }
 
 // ---------------------------------------------------------------- eyedropper
@@ -1070,12 +1499,13 @@ function invertSel() {
   const c = sel.ctx; c.save(); c.globalCompositeOperation = 'xor'; c.fillStyle = '#fff'; c.fillRect(0, 0, doc.w, doc.h); c.restore();
   syncSelBar();
 }
-function editLayer(fn) {                  // run fn on the active layer's context, undoable
-  const L = activeLayer(), before = crop(L.canvas, 0, 0, doc.w, doc.h);
-  fn(L.ctx); L.ver++;
-  const after = crop(L.canvas, 0, 0, doc.w, doc.h);
+function editLayer(fn, grow) {            // run fn on the active layer's context, undoable; grow: where it may add paint
+  const L = activeLayer(), before = snapLayer(L);
+  fullLayer(L); fn(L.ctx); L.ver++;
+  if (grow) growBB(L, grow); else L.exact = false;
+  const after = snapLayer(L);
   L.saveDirty = true; updateThumb(L); changed();
-  pushUndo({ px: doc.w * doc.h * 2, undo() { putPixels(L, before, 0, 0); }, redo() { putPixels(L, after, 0, 0); } });
+  pushUndo({ px: snapPx(before) + snapPx(after), undo() { restoreLayer(L, before); }, redo() { restoreLayer(L, after); } });
 }
 function clearSel() {
   if (!sel.active) return;
@@ -1087,7 +1517,7 @@ function fillSel() {
   tctx.save(); tctx.clearRect(0, 0, doc.w, doc.h); tctx.fillStyle = colorHex(); tctx.fillRect(0, 0, doc.w, doc.h);
   tctx.globalCompositeOperation = 'destination-in'; tctx.drawImage(sel.c, 0, 0); tctx.restore();
   addRecent(colorHex());
-  editLayer(c => { c.save(); c.globalAlpha = tools[brushKind].opacity; c.drawImage(tmp, 0, 0); c.restore(); });
+  editLayer(c => { c.save(); c.globalAlpha = tools[brushKind].opacity; c.drawImage(tmp, 0, 0); c.restore(); }, selBounds() || docRect());
 }
 function tracePoly(c, P, close) { c.beginPath(); P.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); if (close) c.closePath(); }
 function drawSelectionOutline(c) {            // called with the doc transform active
@@ -1214,7 +1644,7 @@ const FILTERS = {
   blur: {
     title: 'Gaussian blur',
     controls: [{ id: 'radius', label: 'Strength', min: 0, max: 100, def: 30, fmt: v => blurRadius(v) + ' px' }],
-    render: renderBlur, isNoop: v => blurRadius(v.radius) <= 0,
+    render: renderBlur, isNoop: v => blurRadius(v.radius) <= 0, grow: v => Math.ceil(blurRadius(v.radius) * 3),
   },
   noise: {
     title: 'Noise',
@@ -1247,6 +1677,7 @@ function openFilter(kind) {
   const L = activeLayer();
   if (!L.visible) return toast('This layer is hidden');
   const F = FILTERS[kind], saved = (prefs.fxVals || {})[kind] || (kind === 'blur' && prefs.blurV != null ? { radius: prefs.blurV } : {});
+  fullLayer(L);
   fx = { kind, L, orig: crop(L.canvas, 0, 0, doc.w, doc.h), v: {}, pending: false, seed: 1 };
   $('#fxTitle').textContent = F.title;
   $('#fxWhat').textContent = '· ' + L.name + (sel.active ? ' · selection only' : '');
@@ -1290,6 +1721,8 @@ function fxApply() {
   if (FILTERS[kind].isNoop(v)) return;
   const after = crop(L.canvas, 0, 0, doc.w, doc.h);
   pushUndo({ px: doc.w * doc.h * 2, undo() { putPixels(L, orig, 0, 0); }, redo() { putPixels(L, after, 0, 0); } });
+  const g = FILTERS[kind].grow ? FILTERS[kind].grow(v) : 0;   // blur spreads paint a little past its old box
+  if (L.bb) growBB(L, { x: L.bb.x - g, y: L.bb.y - g, w: L.bb.w + 2 * g, h: L.bb.h + 2 * g }); else L.exact = false;
   L.saveDirty = true; updateThumb(L); changed();
 }
 $('#fxCancel').onclick = fxCancel;
@@ -1331,35 +1764,38 @@ function selBounds() {                         // bounding box of the selection 
   const m = Math.ceil(Math.sqrt(doc.w * doc.h / 1.5e6)) + 1;   // the outline is traced on a grid: add its step
   return clampBB({ x0: x0 - m, y0: y0 - m, x1: x1 + m, y1: y1 + m });
 }
-function contentBounds(src) {                  // tight box around the non-transparent pixels of a layer
-  const w = doc.w, h = doc.h, d = new Uint32Array(src.getContext('2d').getImageData(0, 0, w, h).data.buffer);
-  let x0 = w, y0 = h, x1 = -1, y1 = -1;
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) if (d[row + x] >>> 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
-  }
-  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
-}
 function xfStart(mode = 'pixels') {
   if (xf || fx || stroke) return;
   closePopups();
   const L = activeLayer();
   if (mode === 'selection' && !sel.active) mode = 'pixels';
   if (mode === 'pixels' && !L.visible) return toast('This layer is hidden');
-  const bb = sel.active ? selBounds() : contentBounds(L.canvas);
+  // Pixels: the box hugs what is actually painted (inside the selection, if there is one), so only the
+  // drawn pixels move and scaling / rotating happens around their middle. Selection outline: the
+  // selection's own box. The selection mask keeps its own box (sb) and travels along either way.
+  const sb = sel.active ? selBounds() : null;
+  let bb = null, lifted = null, region = null;
+  if (mode === 'pixels') {
+    region = interRect(sb || docRect(), interRect(L.bb, layerRect(L)));
+    if (region) {
+      lifted = layerCrop(L, region);
+      if (sel.active) { const f = lifted.getContext('2d'); f.globalCompositeOperation = 'destination-in'; f.drawImage(sel.c, region.x, region.y, region.w, region.h, 0, 0, region.w, region.h); }
+      bb = pixelBounds(lifted, { x: 0, y: 0, w: region.w, h: region.h }, region.x, region.y);
+      if (!bb) { lifted.width = 0; lifted = null; }
+    }
+    if (!bb) bb = sb;                            // nothing painted in the selection: just move the selection
+  } else bb = sb;
   if (!bb) return toast(sel.active ? 'The selection is empty' : 'Nothing on this layer to transform');
   const x = { mode, L, bx: bb.x, by: bb.y, w: bb.w, h: bb.h, cx: bb.x + bb.w / 2, cy: bb.y + bb.h / 2, angle: 0, sx: 1, sy: 1, drag: null };
   if (mode === 'pixels') {
+    fullLayer(L);
     x.orig = crop(L.canvas, 0, 0, doc.w, doc.h);
     x.float = makeCanvas(bb.w, bb.h);
-    const f = x.float.getContext('2d');
-    f.drawImage(L.canvas, bb.x, bb.y, bb.w, bb.h, 0, 0, bb.w, bb.h);
-    if (sel.active) {
-      f.globalCompositeOperation = 'destination-in'; f.drawImage(sel.c, bb.x, bb.y, bb.w, bb.h, 0, 0, bb.w, bb.h);
-      L.ctx.save(); L.ctx.globalCompositeOperation = 'destination-out'; L.ctx.drawImage(sel.c, 0, 0); L.ctx.restore();
-    } else L.ctx.clearRect(bb.x, bb.y, bb.w, bb.h);
+    if (lifted) { x.float.getContext('2d').drawImage(lifted, bb.x - region.x, bb.y - region.y, bb.w, bb.h, 0, 0, bb.w, bb.h); lifted.width = 0; }
+    if (sel.active) { L.ctx.save(); L.ctx.globalCompositeOperation = 'destination-out'; L.ctx.drawImage(sel.c, 0, 0); L.ctx.restore(); }
+    else L.ctx.clearRect(bb.x, bb.y, bb.w, bb.h);
   }
-  if (sel.active) { x.mask = makeCanvas(bb.w, bb.h); x.mask.getContext('2d').drawImage(sel.c, bb.x, bb.y, bb.w, bb.h, 0, 0, bb.w, bb.h); }
+  if (sel.active) { x.mask = makeCanvas(sb.w, sb.h); x.mask.getContext('2d').drawImage(sel.c, sb.x, sb.y, sb.w, sb.h, 0, 0, sb.w, sb.h); x.mx = sb.x; x.my = sb.y; }
   xf = x;
   $('#xfWhat').textContent = '· ' + L.name + (sel.active ? ' · selection' : '');
   $('#xfMode').style.display = sel.active ? '' : 'none';
@@ -1395,12 +1831,16 @@ function xfApply() {
     c.save(); c.setTransform(...M); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(x.float, 0, 0); c.restore();
     const before = x.orig, after = crop(L.canvas, 0, 0, doc.w, doc.h);
     pushUndo({ px: doc.w * doc.h * 2, undo() { putPixels(L, before, 0, 0); }, redo() { putPixels(L, after, 0, 0); } });
+    const px = [0, x.w, 0, x.w].map((u, i) => M[0] * u + M[2] * (i < 2 ? 0 : x.h) + M[4]);
+    const py = [0, x.w, 0, x.w].map((u, i) => M[1] * u + M[3] * (i < 2 ? 0 : x.h) + M[5]);
+    const x0 = Math.floor(Math.min(...px)) - 1, y0 = Math.floor(Math.min(...py)) - 1;
+    growBB(L, { x: x0, y: y0, w: Math.ceil(Math.max(...px)) + 1 - x0, h: Math.ceil(Math.max(...py)) + 1 - y0 });   // where the pixels landed
     L.saveDirty = true; updateThumb(L);
   }
   if (x.mask) {                                // the selection follows (or, in outline mode, is the thing moved)
     const s = sel.ctx;
     s.save(); s.setTransform(1, 0, 0, 1, 0, 0); s.clearRect(0, 0, doc.w, doc.h);
-    s.setTransform(...M); s.imageSmoothingEnabled = true; s.drawImage(x.mask, 0, 0); s.restore();
+    s.setTransform(...M); s.imageSmoothingEnabled = true; s.drawImage(x.mask, x.mx - x.bx, x.my - x.by); s.restore();
     syncSelBar();
   }
   closeXf(); changed();
@@ -1510,7 +1950,7 @@ function unitAt(i) {                             // [first, last] index of the u
   return [a, b];
 }
 const isClipped = i => i > 0 && doc.layers[i].clip;
-const shows = L => L.visible && L.opacity > 0 && L.canvas.width > 0;
+const shows = L => L.visible && L.opacity > 0;
 function unitMembers(a, b) {                     // the clipped layers of unit a..b that show
   const m = [];
   for (let i = a + 1; i <= b; i++) if (shows(doc.layers[i])) m.push(doc.layers[i]);
@@ -1519,8 +1959,8 @@ function unitMembers(a, b) {                     // the clipped layers of unit a
 // One layer's pixels, in doc space (c's transform maps doc space onto c), plus the lifted transform
 // pixels when they belong to it. With r, only that doc rect is read.
 function drawLayerPx(c, L, r) {
-  if (r) c.drawImage(L.canvas, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
-  else c.drawImage(L.canvas, 0, 0);
+  if (r) { const i = interRect(r, layerRect(L)); if (i) c.drawImage(L.canvas, i.x - L.ox, i.y - L.oy, i.w, i.h, i.x, i.y, i.w, i.h); }
+  else if (L.canvas.width) c.drawImage(L.canvas, L.ox, L.oy);
   if (xf && xf.mode === 'pixels' && xf.L === L) { c.save(); c.transform(...xfMatrix()); c.imageSmoothingEnabled = true; c.drawImage(xf.float, 0, 0); c.restore(); }
 }
 function composeUnit(g, a, members, r) {         // a base and its clipped layers into g (only rect r, if given)
@@ -1616,7 +2056,7 @@ function updateComp(a, b, dmg) {
 let hover = null;
 function screenBox(r) {                          // device-pixel box covering doc rect r on screen, with a margin for filtering
   const k = V.s * dpr, cs = Math.cos(V.r) * k, sn = Math.sin(V.r) * k;
-  const A = cs * V.f, B = sn * V.f, C = -sn, D = cs, E = V.x * dpr, F = V.y * dpr, p = 2 + 2 / Math.min(1, k);
+  const A = cs * V.f, B = sn * V.f, C = -sn, D = cs, E = V.x * dpr, F = V.y * dpr, p = 2 + 4 / Math.min(1, k);   // mipmaps reach a few px further
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of [[r.x - p, r.y - p], [r.x + r.w + p, r.y - p], [r.x - p, r.y + r.h + p], [r.x + r.w + p, r.y + r.h + p]]) {
     const X = A * x + C * y + E, Y = B * x + D * y + F;
@@ -1676,7 +2116,7 @@ function frame() {
 }
 
 // ---------------------------------------------------------------- input: pen & mouse
-let penDown = false, lastPen = -1e9, spaceHeld = false;
+let penDown = false, lastPen = -1e9, lastMove = -1e9, spaceHeld = false;
 let panPtr = null, pickPtr = null;
 // Panels that float over the canvas (menu, brush settings, filters, colour, selection options, layers):
 // only one is open at a time, and a tap on the canvas closes it without painting.
@@ -1707,6 +2147,7 @@ view.addEventListener('pointerdown', e => {
 view.addEventListener('pointermove', e => {
   if (e.pointerType === 'touch') return touchMove(e);
   if (e.pointerType === 'pen') lastPen = now();
+  lastMove = now();
   if (stroke && stroke.id === e.pointerId) { strokeInput(e); return; }
   if (selDraw && selDraw.id === e.pointerId) { moveSel(e); return; }
   if (panPtr && panPtr.id === e.pointerId) { V.x += e.clientX - panPtr.x; V.y += e.clientY - panPtr.y; panPtr.x = e.clientX; panPtr.y = e.clientY; needRender = true; return; }
@@ -1854,6 +2295,7 @@ addEventListener('keydown', e => {
   if (k === ' ') { spaceHeld = true; e.preventDefault(); }
   else if (k === 'b') { setBrushKind('brush'); setTool('brush'); }
   else if (k === 'p') { setBrushKind('pencil'); setTool('brush'); }
+  else if (k === 'f') { setBrushKind('fill'); setTool('brush'); }
   else if (k === 'e') setTool('eraser');
   else if (k === 'i') setTool('picker');
   else if (k === 's') setTool('select');
@@ -1862,7 +2304,7 @@ addEventListener('keydown', e => {
   else if (k === 'k') setLock(!prefs.lockView);
   else if (k === 'l') toggleLayers();
   else if (k === '0') fitView();
-  else if (k === '[' || k === ']') { const t = sliderTool(); t.size = clamp(Math.round(t.size * (k === ']' ? 1.15 : 1 / 1.15)), 1, 500); syncSliders(); needRender = true; }
+  else if (k === '[' || k === ']') { const t = sliderTool(); t.size = clamp(Math.round(t.size * (k === ']' ? 1.15 : 1 / 1.15)), 1, maxSize()); syncSliders(); needRender = true; }
 });
 addEventListener('keyup', e => { if (e.key === ' ') spaceHeld = false; });
 
@@ -1878,14 +2320,16 @@ function setTool(t) {
 const BRUSH_ICONS = {
   brush: '<svg viewBox="0 0 24 24"><path d="M4 20.5c3.2 0 5-1.8 5-4.2a2.6 2.6 0 0 0-5.2 0c0 1.6.6 2.5.2 4.2z"/><path d="M8.4 14L19.6 2.8a1.5 1.5 0 0 1 2.1 2.1L10.5 16.1"/></svg>',
   pencil: '<svg viewBox="0 0 24 24"><path d="M16.2 3.8l4 4L8.6 19.4l-5.1 1.1 1.1-5.1L16.2 3.8z"/><path d="M13.6 6.4l4 4"/><path d="M4.6 15.4l4 4"/><path d="M3.5 20.5l.55-2.6 2.05 2.05z" fill="currentColor"/></svg>',
+  fill: '<svg viewBox="0 0 24 24"><path d="M10.5 3.5l8 8-6.5 6.5a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8z"/><path d="M4 11.5h14.5"/><path d="M20 15s2 2.4 2 3.8a2 2 0 0 1-4 0c0-1.4 2-3.8 2-3.8z" fill="currentColor"/></svg>',
 };
 // The brush tool paints with a round brush or the pencil; each keeps its own size, opacity and settings.
 function setBrushKind(k) {
   brushKind = k;
   if (paintTool !== 'eraser') paintTool = k;
   const b = document.querySelector('.tool[data-tool="brush"]');
-  b.innerHTML = BRUSH_ICONS[k]; b.title = (k === 'pencil' ? 'Pencil (P)' : 'Brush (B)') + ' - tap again for settings';
+  b.innerHTML = BRUSH_ICONS[k]; b.title = (k === 'pencil' ? 'Pencil (P)' : k === 'fill' ? 'Fill brush (F)' : 'Brush (B)') + ' - tap again for settings';
   spriteKey = '';
+  if (k !== 'fill') dropFillRef(); else fillRefSoon();
   syncSliders(); syncBrushPanel(); savePrefs(); needRender = true;
 }
 document.querySelectorAll('#brushKind button').forEach(b => b.onclick = () => { setBrushKind(b.dataset.k); if (tool !== 'brush') setTool('brush'); });
@@ -1903,9 +2347,9 @@ function makeVSlider(el, get, set, label) {
   const up = e => { el.classList.remove('drag'); savePrefs(); };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 }
-const MAXSIZE = 500;
-makeVSlider($('#vsSize'), () => Math.log(sliderTool().size) / Math.log(MAXSIZE),
-  v => sliderTool().size = Math.max(1, Math.round(Math.pow(MAXSIZE, v) * 10) / 10), () => sliderTool().size + ' px');
+const maxSize = () => paintTool === 'fill' ? 1000 : 500;         // the fill brush can go bigger
+makeVSlider($('#vsSize'), () => Math.log(sliderTool().size) / Math.log(maxSize()),
+  v => sliderTool().size = Math.max(1, Math.round(Math.pow(maxSize(), v) * 10) / 10), () => sliderTool().size + ' px');
 makeVSlider($('#vsOpac'), () => sliderTool().opacity, v => sliderTool().opacity = Math.max(0.01, Math.round(v * 100) / 100),
   () => Math.round(sliderTool().opacity * 100) + '%');
 function syncSliders() { $('#vsSize').sync(); $('#vsOpac').sync(); }
@@ -1926,7 +2370,10 @@ const ranges = [
   bindRange('#rDensity', '#oDensity', () => Math.round((tools.pencil.density ?? 1) * 100), v => tools.pencil.density = v / 100, pct),
   bindRange('#rSmooth', '#oSmooth', () => Math.round(prefs.smoothing * 100), v => prefs.smoothing = v / 100, pct),
   bindRange('#rPMin', '#oPMin', () => Math.round(prefs.pMin * 100), v => prefs.pMin = v / 100, pct),
+  bindRange('#rFTol', '#oFTol', () => Math.round(tools.fill.tol * 100), v => tools.fill.tol = v / 100, pct),
+  bindRange('#rFGrow', '#oFGrow', () => tools.fill.grow, v => tools.fill.grow = v, v => v + ' px'),
 ];
+document.querySelectorAll('#fillRef button').forEach(b => b.onclick = () => { tools.fill.ref = b.dataset.v; syncBrushPanel(); savePrefs(); });
 
 // ---------------------------------------------------------------- pressure curve editor
 const curveEl = $('#curve'), cvx = curveEl.getContext('2d');
@@ -2012,7 +2459,10 @@ $('#cPSize').onchange = e => { prefs.pSize = e.target.checked; savePrefs(); queu
 $('#cPFlow').onchange = e => { prefs.pFlow = e.target.checked; savePrefs(); queueSample(); };
 $('#cPOp').onchange = e => { prefs.pOp = e.target.checked; savePrefs(); queueSample(); };
 function syncBrushPanel() {
-  $('#pbTitle').textContent = { brush: 'Round brush', pencil: 'Pencil', eraser: 'Eraser' }[paintTool] + ' tip';
+  $('#pbTitle').textContent = { brush: 'Round brush', pencil: 'Pencil', eraser: 'Eraser', fill: 'Fill brush' }[paintTool] + (paintTool === 'fill' ? '' : ' tip');
+  $('#fillRows').style.display = paintTool === 'fill' ? '' : 'none';
+  $('#rowHard').style.display = $('#rowFlow').style.display = paintTool === 'fill' ? 'none' : '';
+  document.querySelectorAll('#fillRef button').forEach(b => b.classList.toggle('on', b.dataset.v === tools.fill.ref));
   $('#brushKind').style.display = paintTool === 'eraser' ? 'none' : '';
   document.querySelectorAll('#brushKind button').forEach(b => b.classList.toggle('on', b.dataset.k === brushKind));
   $('#pencilRows').style.display = paintTool === 'pencil' ? '' : 'none';
@@ -2130,7 +2580,9 @@ $('#lAdd').onclick = () => {
 $('#lDup').onclick = () => {
   if (doc.layers.length >= MAX_LAYERS) return toast('Layer limit reached');
   const S = activeLayer(), L = makeLayer(S.name + ' copy');
-  L.ctx.drawImage(S.canvas, 0, 0); L.opacity = S.opacity; L.visible = S.visible; L.clip = S.clip; updateThumb(L);
+  if (S.canvas.width) setLayerCanvas(L, layerCrop(S, layerRect(S)), S.ox, S.oy);
+  L.bb = S.bb && { ...S.bb }; L.exact = S.exact;
+  L.opacity = S.opacity; L.visible = S.visible; L.clip = S.clip; updateThumb(L);
   addLayerUndoable(L, doc.active + 1);
 };
 $('#lDel').onclick = () => {
@@ -2141,9 +2593,10 @@ $('#lDel').onclick = () => {
 };
 $('#lClear').onclick = () => {
   if (sel.active) return clearSel();
-  const L = activeLayer(), before = crop(L.canvas, 0, 0, doc.w, doc.h);
-  L.ctx.clearRect(0, 0, doc.w, doc.h); L.ver++; L.saveDirty = true; updateThumb(L); changed();
-  pushUndo({ px: doc.w * doc.h, undo() { putPixels(L, before, 0, 0); }, redo() { L.ctx.clearRect(0, 0, doc.w, doc.h); L.ver++; L.saveDirty = true; updateThumb(L); } });
+  const L = activeLayer(), before = snapLayer(L);
+  const empty = () => { setLayerCanvas(L, makeCanvas(0, 0), 0, 0); L.bb = null; L.exact = true; L.ver++; L.saveDirty = true; updateThumb(L); };
+  empty(); changed();
+  pushUndo({ px: snapPx(before), undo() { restoreLayer(L, before); }, redo: empty });
 };
 function moveLayer(dir) {
   const i = doc.active, j = i + dir;
@@ -2162,18 +2615,21 @@ $('#lMerge').onclick = () => {
   const i = doc.active; if (i === 0) return toast('Nothing below to merge into');
   const up = doc.layers[i], lo = doc.layers[i - 1], loOp = lo.opacity;
   const atop = isClipped(i) && !isClipped(i - 1);           // up clips straight onto lo
-  const before = crop(lo.canvas, 0, 0, doc.w, doc.h), c = lo.ctx;
+  const before = snapLayer(lo);
+  fullLayer(lo);
+  const c = lo.ctx;
   c.save();
-  if (!atop && loOp < 1) { c.globalCompositeOperation = 'copy'; c.globalAlpha = loOp; c.drawImage(before, 0, 0); lo.opacity = 1; }
-  if (up.visible) { c.globalCompositeOperation = atop ? 'source-atop' : 'source-over'; c.globalAlpha = up.opacity; c.drawImage(up.canvas, 0, 0); }
+  if (!atop && loOp < 1 && before.c) { c.globalCompositeOperation = 'copy'; c.globalAlpha = loOp; c.drawImage(before.c, before.x, before.y); lo.opacity = 1; }
+  if (up.visible && up.canvas.width) { c.globalCompositeOperation = atop ? 'source-atop' : 'source-over'; c.globalAlpha = up.opacity; c.drawImage(up.canvas, up.ox, up.oy); }
   c.restore();
-  const after = crop(lo.canvas, 0, 0, doc.w, doc.h), loOp2 = lo.opacity;
+  if (up.visible && !atop) growBB(lo, up.bb); else lo.exact = false;
+  const after = snapLayer(lo), loOp2 = lo.opacity;
   lo.ver++; lo.saveDirty = true; updateThumb(lo);
   removeLayer(i); doc.active = i - 1; changed();
   if (isClipped(i - 1) && !isClipped(i) && up.visible) toast('Merged into a clipped layer: paint outside ' + doc.layers[unitAt(i - 1)[0]].name + ' is hidden (turn Clip off to see it)', 3200);
-  pushUndo({ px: doc.w * doc.h * 2,
-    undo() { putPixels(lo, before, 0, 0); lo.opacity = loOp; doc.layers.splice(i, 0, up); doc.active = i; },
-    redo() { putPixels(lo, after, 0, 0); lo.opacity = loOp2; doc.layers.splice(i, 1); doc.active = i - 1; } });
+  pushUndo({ px: snapPx(before) + snapPx(after),
+    undo() { restoreLayer(lo, before); lo.opacity = loOp; doc.layers.splice(i, 0, up); doc.active = i; },
+    redo() { restoreLayer(lo, after); lo.opacity = loOp2; doc.layers.splice(i, 1); doc.active = i - 1; } });
 };
 function renameLayer() {
   const L = activeLayer(), n = prompt('Layer name', L.name);
@@ -2221,7 +2677,8 @@ $('#fileIn').onchange = async () => {
     const bmp = await createImageBitmap(f);
     const L = makeLayer(f.name.replace(/\.[^.]+$/, '').slice(0, 30) || 'Image');
     const k = Math.min(1, doc.w / bmp.width, doc.h / bmp.height), w = bmp.width * k, h = bmp.height * k;
-    L.ctx.drawImage(bmp, (doc.w - w) / 2, (doc.h - h) / 2, w, h); updateThumb(L);
+    fullLayer(L); L.ctx.drawImage(bmp, (doc.w - w) / 2, (doc.h - h) / 2, w, h);
+    growBB(L, { x: Math.floor((doc.w - w) / 2), y: Math.floor((doc.h - h) / 2), w: Math.ceil(w) + 1, h: Math.ceil(h) + 1 }); updateThumb(L);
     addLayerUndoable(L, doc.active + 1);
   } catch (err) { toast('Could not open that image'); }
 };
@@ -2285,8 +2742,8 @@ function savePrefs() {
 function loadPrefs() {
   try {
     const d = JSON.parse(localStorage.getItem('tabletPainter.prefs') || 'null'); if (!d) return;
-    for (const k of ['brush', 'pencil', 'eraser']) Object.assign(tools[k], d.tools?.[k]);
-    if (d.brushKind === 'pencil') brushKind = 'pencil';
+    for (const k of ['brush', 'pencil', 'eraser', 'fill']) Object.assign(tools[k], d.tools?.[k]);
+    if (d.brushKind === 'pencil' || d.brushKind === 'fill') brushKind = d.brushKind;
     Object.assign(prefs, d.prefs); delete prefs.pCurve;
     if (!Array.isArray(prefs.curve) || prefs.curve.length < 2 || prefs.curve[0][0] !== 0 || prefs.curve.at(-1)[0] !== 1) prefs.curve = [[0, 0], [1, 1]];
     if (d.color) color = d.color; if (d.recent) recent = d.recent;
@@ -2337,7 +2794,7 @@ async function projThumb() {
   return new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
 }
 let saveT = 0, saveChain = Promise.resolve();
-function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(saveNow, 1500); }
+function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(saveNow, 1500); fillRefSoon(); }
 function saveNow() {                          // queued, so awaiting it means "everything so far is stored"
   clearTimeout(saveT);
   return saveChain = saveChain.then(doSave).catch(e => { console.warn('autosave failed', e); toast('Autosave failed: ' + e.message); });
@@ -2346,15 +2803,21 @@ async function doSave() {
   if (!projId || !doc.layers.length) return;
   if (xf && xf.mode === 'pixels') { scheduleSave(); return; }   // pixels are lifted mid-transform: save once it's applied or cancelled
   const id = projId;
-  for (const L of [...doc.layers]) if (L.saveDirty || !L.blob) {
+  for (const L of [...doc.layers]) if (L.saveDirty || L.blob === undefined) {
     // Turning a layer into PNG first copies it back from the GPU, which can stall a frame or two:
     // wait while the pen is down so it never lands in the middle of a stroke (up to 20 s).
     for (let t = 0; (stroke || selDraw) && t < 100; t++) await new Promise(r => setTimeout(r, 200));
-    L.saveDirty = false; L.blob = await toBlob(L.canvas);
+    L.saveDirty = false;
+    const r = interRect(L.bb, layerRect(L));                 // only the box that can hold paint
+    if (!r) { L.blob = null; L.bx = L.by = 0; continue; }
+    const whole = r.x === L.ox && r.y === L.oy && r.w === L.canvas.width && r.h === L.canvas.height;
+    const c = whole ? L.canvas : layerCrop(L, r);
+    L.bx = r.x; L.by = r.y; L.blob = await toBlob(c);
+    if (!whole) c.width = 0;
   }
   const updated = Date.now(), thumb = await projThumb();
-  await kv('readwrite', 'proj:' + id, { v: 2, id, name: projName, w: doc.w, h: doc.h, bg: doc.bg, active: doc.active, updated,
-    layers: doc.layers.map(L => ({ name: L.name, visible: L.visible, opacity: L.opacity, clip: !!L.clip, blob: L.blob })) });
+  await kv('readwrite', 'proj:' + id, { v: 3, id, name: projName, w: doc.w, h: doc.h, bg: doc.bg, active: doc.active, updated,
+    layers: doc.layers.map(L => ({ name: L.name, visible: L.visible, opacity: L.opacity, clip: !!L.clip, x: L.bx | 0, y: L.by | 0, blob: L.blob })) });
   await withIndex(idx => {
     const e = { id, name: projName, updated, w: doc.w, h: doc.h, n: doc.layers.length, thumb };
     const i = idx.findIndex(p => p.id === id);
@@ -2366,13 +2829,20 @@ async function loadRecord(d) {
   newDoc(d.w, d.h, d.bg);
   for (const l of d.layers) {
     const L = makeLayer(l.name); L.visible = l.visible; L.opacity = l.opacity; L.clip = !!l.clip;
-    if (l.blob) { const bmp = await createImageBitmap(l.blob); L.ctx.drawImage(bmp, 0, 0); bmp.close?.(); L.blob = l.blob; L.saveDirty = false; }
+    // Older saves have full-size layer PNGs (no x / y); newer ones just the painted box and where it goes.
+    if (l.blob) {
+      const bmp = await createImageBitmap(l.blob), c = makeCanvas(bmp.width, bmp.height), x = l.x | 0, y = l.y | 0;
+      c.getContext('2d').drawImage(bmp, 0, 0); bmp.close?.();
+      setLayerCanvas(L, c, x, y); L.bb = interRect({ x, y, w: c.width, h: c.height }, docRect()); L.exact = false;
+      L.blob = l.blob; L.bx = x; L.by = y;
+    } else L.blob = null;
+    L.saveDirty = false;
     updateThumb(L); doc.layers.push(L);
   }
   if (!doc.layers.length) doc.layers.push(makeLayer());
   doc.active = clamp(d.active | 0, 0, doc.layers.length - 1);
   projId = d.id; projName = d.name || defaultName();
-  fitView(); buildLayers(); needRender = true;
+  fitView(); buildLayers(); needRender = true; trimSoon(2500);
 }
 async function openProject(id) {
   if (stroke) endStroke();
@@ -2451,10 +2921,10 @@ async function deleteProject(id, name) {
 const MAGIC = 'TPAINT01';
 function packProject(rec) {
   const meta = { app: 'Tablet Painter', name: rec.name, w: rec.w, h: rec.h, bg: rec.bg, active: rec.active,
-    layers: rec.layers.map(l => ({ name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, size: l.blob.size })) };
+    layers: rec.layers.map(l => ({ name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, x: l.x | 0, y: l.y | 0, size: l.blob ? l.blob.size : 0 })) };
   const json = new TextEncoder().encode(JSON.stringify(meta)), head = new Uint8Array(12);
   head.set(new TextEncoder().encode(MAGIC)); new DataView(head.buffer).setUint32(8, json.length, true);
-  return new Blob([head, json, ...rec.layers.map(l => l.blob)], { type: 'application/octet-stream' });
+  return new Blob([head, json, ...rec.layers.map(l => l.blob).filter(Boolean)], { type: 'application/octet-stream' });
 }
 async function unpackProject(file) {
   const buf = await file.arrayBuffer();
@@ -2462,7 +2932,10 @@ async function unpackProject(file) {
   const n = new DataView(buf).getUint32(8, true), meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, n)));
   if (!(meta.w >= 1 && meta.h >= 1 && meta.w <= 8192 && meta.h <= 8192)) throw new Error('the file has a bad canvas size');
   let off = 12 + n;
-  const layers = meta.layers.map(l => { const blob = new Blob([buf.slice(off, off + l.size)], { type: 'image/png' }); off += l.size; return { name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, blob }; });
+  const layers = meta.layers.map(l => {
+    const blob = l.size ? new Blob([buf.slice(off, off + l.size)], { type: 'image/png' }) : null; off += l.size;
+    return { name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, x: l.x | 0, y: l.y | 0, blob };
+  });
   return { name: meta.name || 'Imported', w: meta.w, h: meta.h, bg: meta.bg || '#ffffff', active: meta.active | 0, layers };
 }
 async function exportProject(id) {
