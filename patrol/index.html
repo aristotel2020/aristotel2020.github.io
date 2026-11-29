@@ -472,6 +472,15 @@ float cloudTop(vec2 xz, float c){
   float puff = vnoise(xz*(1.0/62.0))*0.75 + vnoise(xz*(1.0/24.0) + 3.1)*0.25;
   return CB + CH*sqrt(c)*(0.58 + 0.5*puff*puff*(3.0 - 2.0*puff));
 }
+// top-view opacity: thick cores fairly solid, thin edges and noise-carved gaps see-through
+float cloudSeeA(vec2 xz){
+  float c = cloudC(xz);
+  if (c <= 0.0) return 0.0;
+  vec2 q = xz + uCloudOff;
+  float n = vnoise(q*(1.0/120.0))*0.5 + vnoise(q*(1.0/45.0) + 5.7)*0.33 + vnoise(q*(1.0/17.0) + 2.3)*0.17;
+  float k = c*1.2 + (n - 0.5)*1.1 - 0.1;
+  return 0.92*smoothstep(0.0, 0.3, k);
+}
 bool inCloud(vec3 p){
   float c = cloudC(p.xz);
   if (c <= 0.0) return false;
@@ -498,7 +507,11 @@ float esShadow(vec3 p){
 float dynShadow(vec3 p){
   float s = 1.0;
   float tc = (CB + 25.0 - p.y)/uShDir.y;
-  if (tc > 0.0) { float c = cloudC(p.xz + uShDir.xz*tc); s *= 1.0 - clamp(c*7.0, 0.0, 1.0); }
+  if (tc > 0.0) {
+    vec2 cq = p.xz + uShDir.xz*tc;
+    float c = cloudC(cq);
+    if (c > 0.0) { float k = clamp(c*7.0, 0.0, 1.0); if (uCloudSee > 0.0) k = mix(k, min(1.0, cloudSeeA(cq)*1.25), uCloudSee); s *= 1.0 - k; }
+  }
   return s*jetShadow(p)*esShadow(p);
 }
 
@@ -714,7 +727,7 @@ vec3 shadeSurface(vec3 p, vec3 rd, float t){
   return c;
 }
 
-vec3 shadeCloud(vec3 p, vec3 rd){
+vec3 shadeCloud(vec3 p, vec3 rd, float ca){
   float c0 = max(cloudC(p.xz), 0.001);
   float e = 6.0;
   float cx = cloudC(p.xz + vec2(e, 0.0)), cz = cloudC(p.xz + vec2(0.0, e));
@@ -731,6 +744,7 @@ vec3 shadeCloud(vec3 p, vec3 rd){
   float back = max(dot(rd, uSun), 0.0);
   t += pow(1.0 - abs(dot(n, rd)), 3.0)*back*back*0.9;
   t -= (1.0 - jetShadow(p))*0.4;
+  t -= (1.0 - ca)*0.5;
   if (p.y < CB + 1.5 && rd.y > 0.0) return (bay < 0.5 + hgt) ? CLOUD[0] : CLOUDLO;
   int i = int(clamp(floor(t*4.0 + 0.5 + (bay - 0.5)*0.5), 0.0, 4.0));
   return CLOUD[i];
@@ -797,14 +811,15 @@ void main(){
       tp = t; t += dt;
     }
   }
+  float ca = 1.0;
   if (tC < 1e8) {
     if (tC < 70.0 && bay > tC/70.0) tC = 1e9;
-    else if (uCut.z > 0.0 && tC < uCut.w && distance(fc, uCut.xy) < uCut.z && bay < 0.66) tC = 1e9;
-    else if (bay < uCloudSee) tC = 1e9;
+    else if (uCut.z > 0.0 && uCloudSee < 0.5 && tC < uCut.w && distance(fc, uCut.xy) < uCut.z && bay < 0.66) tC = 1e9;
+    else if (uCloudSee > 0.0) { ca = mix(1.0, cloudSeeA((ro + rd*tC).xz), uCloudSee); if (bay > ca) tC = 1e9; }
   }
 
   vec3 col; float th = -1.0;
-  if (tC < tT) { vec3 p = ro + rd*tC; col = fogit(shadeCloud(p, rd), rd, tC, p.y); th = tC; }
+  if (tC < tT) { vec3 p = ro + rd*tC; col = fogit(shadeCloud(p, rd, ca), rd, tC, p.y); th = tC; }
   else if (tT < 1e8) { vec3 p = ro + rd*tT; col = fogit(shadeSurface(p, rd, tT), rd, tT, p.y); th = tT; }
   else col = skyCol(rd, true);
   oCol = vec4(col, 0.0);
@@ -2002,6 +2017,8 @@ const PTYPES = [
   { cols: ['#4a3530', '#33262a', '#241c22'], alpha: () => 1, lit: 0 },
   // 9 dust ring
   { cols: ['#f0d8b8', '#d2b8a6', '#ab98a0'], alpha: (k) => 0.75 * (1 - k), lit: 1 },
+  // 10 hover-skirt dust: dense early so the overlapping puffs read as one rolling cloud
+  { cols: ['#ecd6b2', '#d6bf9f', '#b9a597', '#968a98'], alpha: (k) => (k < 0.08 ? k / 0.08 : 1) * 0.97 * Math.pow(1 - k, 1.3), lit: 1 },
 ].map((t) => ({ ...t, rgb: t.cols.map(hex) }));
 function spawn(type, p, v, life, s0, s1, drag, grav, minPx) {
   if (PT.n >= MAXP) return;
@@ -2546,7 +2563,7 @@ function render() {
   gl.uniform3fv(S.u.uJSV, mul(SHV, 1 / (SHADOW_SIZE * JS)));
   gl.uniform1f(S.u.uStepK, Math.min(0.004, 1.3 * 2 * c.tanY / 340));
   gl.uniform1f(S.u.uFogT, Math.max(0, c.dist - 400));
-  gl.uniform1f(S.u.uCloudSee, G.on ? 0.8 * topW : 0);
+  gl.uniform1f(S.u.uCloudSee, G.on ? topW : 0);
   gl.uniform3fv(S.u.uESC, ES_C);
   gl.uniform3fv(S.u.uESU, mul(SHU, 1 / ESIZE));
   gl.uniform3fv(S.u.uESV, mul(SHV, 1 / ESIZE));
@@ -4092,6 +4109,53 @@ function bossShootFrom(b, p, what) {
   else if (what === 'aim1') shootAim(null, from, 1, 128, 0);
   else if (what === 'spray') shootFan(from, 3, 0.1, 140, 0);
 }
+// skirt footprint of the Bastion (boss-local x, z), for the terrain fit and the no-clip floor
+const BEDGE = [], BFOOT = (() => {
+  const prof = [[-71, 26], [-36, 28.5], [20, 28.5], [48, 22.5], [64, 10], [72, 2]], out = [];
+  const hw = (z) => { for (let i = 1; i < prof.length; i++) if (z <= prof[i][0]) { const a = prof[i - 1], b = prof[i]; return a[1] + (b[1] - a[1]) * (z - a[0]) / (b[0] - a[0]); } return 2; };
+  for (let z = -70; z <= 72; z += 8) { const h = hw(z); for (const k of [-1, -0.5, 0, 0.5, 1]) out.push([k * h, z]); BEDGE.push([-h, z], [h, z]); }
+  for (let x = -22; x <= 22; x += 11) BEDGE.push([x, -71]);
+  return out;
+})();
+function groundRide(b, dt) {
+  const B0 = basis(b.yaw, 0, 0);
+  let sh = 0, sx = 0, sz = 0, sxx = 0, szz = 0, n = 0;
+  const H = BFOOT.map(([lx, lz]) => { const q = offs(b.pos, B0, [lx, 0, lz], 1), h = surfAt(q[0], q[2]); sh += h; sx += h * lx; sz += h * lz; sxx += lx * lx; szz += lz * lz; n++; return h; });
+  // least-squares plane over the footprint (the grid is symmetric, so the slopes separate)
+  const mh = sh / n, mx = BFOOT.reduce((a, f) => a + f[0], 0) / n, mz = BFOOT.reduce((a, f) => a + f[1], 0) / n;
+  const gx = (sx - n * mx * mh) / Math.max(1, sxx - n * mx * mx), gz = (sz - n * mz * mh) / Math.max(1, szz - n * mz * mz);
+  const dying = b.dying >= 0;
+  const tp = clamp(Math.atan(gz), -0.22, 0.22), tr = clamp(-Math.atan(gx), -0.18, 0.18);
+  b.pitch += (tp - b.pitch) * Math.min(1, dt * 2.2);
+  b.roll += ((dying ? tr + b.dying * 0.05 : tr) - b.roll) * Math.min(1, dt * 2.2);
+  const Bt = basis(b.yaw, b.pitch, b.roll);
+  let need = -1e9;
+  for (let i = 0; i < BFOOT.length; i++) need = Math.max(need, H[i] - (BFOOT[i][0] * Bt.r[1] + BFOOT[i][1] * Bt.f[1]));
+  const lift = dying ? 1.6 - 4.2 * Math.min(1, b.dying / 2.4) : 1.6 + 0.35 * Math.sin(b.age * 1.9);
+  const ty = need + lift;
+  b.y += (ty - b.y) * Math.min(1, dt * (ty > b.y ? 6 : 2.2));
+  if (!dying) b.y = Math.max(b.y, need + 0.5);
+  b.B = Bt;
+  // wake: dust off land, foam and spray off water, thrown from the skirt edge
+  if (dying || b.enter < 0.3) return;
+  const nw = Math.min(6, Math.floor(dt * 55 + Math.random()));
+  for (let k = 0; k < nw; k++) {
+    const f = BEDGE[Math.floor(Math.random() * BEDGE.length)], rear = f[1] < -70;
+    const side = Math.sign(f[0]) || 1;
+    const q = offs(b.pos, B0, [f[0] * 1.05, 0, f[1] - (rear ? 2 : 0)], 1), h = heightAt(q[0], q[2]);
+    const out = rear ? [-B0.f[0], 0, -B0.f[2]] : [B0.r[0] * side, 0, B0.r[2] * side];
+    if (h <= 0.3) {
+      spawn(5, [q[0], 0.2, q[2]], mul(out, rr(4, 9)), rr(2, 3.5), rr(2.5, 4), rr(6, 10), 0.6, 0, 2);
+      if (Math.random() < 0.35) spawn(4, [q[0], 1, q[2]], madd(mul(out, rr(5, 12)), [0, 1, 0], rr(4, 9)), rr(0.6, 1.1), rr(1.2, 2), rr(3, 5), 0.6, -9.8, 2);
+    } else spawn(10, [q[0], h + 2, q[2]], madd(mul(out, rr(6, 14)), [0, 1, 0], rr(1.5, 4)), rr(1.1, 1.9), rr(6, 9), rr(16, 24), 1.5, 0, 3);
+  }
+}
+// a part sitting on a tilted hull: turn its upright yaw basis by the hull's tilt
+function onHull(b, yaw) {
+  const B0 = basis(b.yaw, 0, 0), Bt = basis(yaw, 0, 0), H = b.B;
+  const tf = (v) => { const a = dot(v, B0.r), c = dot(v, B0.u), e = dot(v, B0.f); return [H.r[0] * a + H.u[0] * c + H.f[0] * e, H.r[1] * a + H.u[1] * c + H.f[1] * e, H.r[2] * a + H.u[2] * c + H.f[2] * e]; };
+  return { r: tf(Bt.r), u: tf(Bt.u), f: tf(Bt.f) };
+}
 function updateBoss(dt) {
   const b = G.boss;
   if (!b) return;
@@ -4111,18 +4175,19 @@ function updateBoss(dt) {
   const vu = (u - b.u) / Math.max(dt, 1e-3);
   b.u = u; b.w = w;
   const xz = f2w(u, w);
-  if (d.air) { const ty = airY(xz[0], xz[1]) + d.yo; b.y += (ty - b.y) * Math.min(1, dt * 2); }
-  else {
-    let hm = 0;
-    for (const zz of [-50, 0, 50]) { const q = f2w(u, w + zz); hm = Math.max(hm, surfAt(q[0], q[1])); }
-    b.y += (hm + 0.5 - b.y) * Math.min(1, dt * 1.6);
-  }
-  if (b.dying >= 0) b.y -= b.dying * b.dying * (d.air ? 3 : 0.4);
-  b.pos = [xz[0], b.y, xz[1]];
-  const bank = d.air ? clamp(vu / 140, -0.4, 0.4) : 0;
-  b.roll += (bank - b.roll) * Math.min(1, dt * 2);
   b.yaw = d.faceP ? FR.psi + Math.PI : FR.psi;
-  b.B = basis(b.yaw, 0, b.dying >= 0 ? b.roll + b.dying * 0.08 : b.roll);
+  if (d.air) {
+    const ty = airY(xz[0], xz[1]) + d.yo; b.y += (ty - b.y) * Math.min(1, dt * 2);
+    if (b.dying >= 0) b.y -= b.dying * b.dying * 3;
+    b.pos = [xz[0], b.y, xz[1]];
+    const bank = clamp(vu / 140, -0.4, 0.4);
+    b.roll += (bank - b.roll) * Math.min(1, dt * 2);
+    b.B = basis(b.yaw, 0, b.dying >= 0 ? b.roll + b.dying * 0.08 : b.roll);
+  } else {
+    b.pos = [xz[0], b.y, xz[1]];
+    groundRide(b, dt);
+    b.pos[1] = b.y;
+  }
   for (const p of b.parts) {
     p.pos = offs(b.pos, b.B, p.at, 1);
     if (p.mesh === 'heavyTur' || p.mesh === 'chin') { const dx = J.pos[0] - p.pos[0], dz = J.pos[2] - p.pos[2]; const want = Math.atan2(dx, -dz); p.yaw += clamp(wrapPi(want - p.yaw), -dt * 1.8, dt * 1.8); }
@@ -4273,6 +4338,8 @@ function updateEntities(dt) {
         e.pos[1] = surfAt(e.pos[0], e.pos[2]);
         const fx = Math.sin(e.yaw) * 4, fz = -Math.cos(e.yaw) * 4;
         e.pitch = Math.atan2(surfAt(e.pos[0] + fx, e.pos[2] + fz) - surfAt(e.pos[0] - fx, e.pos[2] - fz), 8);
+        const rx = -fz * 0.75, rz = fx * 0.75;
+        e.roll = -Math.atan2(surfAt(e.pos[0] + rx, e.pos[2] + rz) - surfAt(e.pos[0] - rx, e.pos[2] - rz), 6);
       }
       e.on = onScreen(e.u, e.w, -4);
       if (d.tur && e.on) { const wa = Math.atan2(J.pos[0] - e.pos[0], -(J.pos[2] - e.pos[2])); e.tyaw += clamp(wrapPi(wa - e.tyaw), -2 * dt, 2 * dt); }
@@ -4493,11 +4560,11 @@ function drawBoss(prog, b, shadow) {
   if (d.coreMesh) drawM(prog, EM[d.coreMesh], basis(b.yaw + simT * 0.6, 0, b.roll), b.corePos, 1);
   for (const p of b.parts) {
     if (!shadow) { gl.uniform1f(prog.u.uFlash, p.flash * 0.8); gl.uniform1f(prog.u.uBurnt, p.alive ? 0 : 1); }
-    drawM(prog, EM[p.mesh], basis(p.yaw, 0, b.roll), p.pos, 1);
+    drawM(prog, EM[p.mesh], onHull(b, p.yaw), p.pos, 1);
   }
   if (shadow) return;
   gl.uniform1f(prog.u.uFlash, 0); gl.uniform1f(prog.u.uBurnt, 0);
-  if (d.rotors) d.rotors.forEach((r, i) => drawM(prog, EM.bigRotor, basis(b.yaw + simT * (i ? -4.2 : 4.2), 0, b.roll), offs(b.pos, b.B, r, 1), 1));
+  if (d.rotors) d.rotors.forEach((r, i) => drawM(prog, EM.bigRotor, onHull(b, b.yaw + simT * (i ? -4.2 : 4.2)), offs(b.pos, b.B, r, 1), 1));
 }
 const PK_MESH = { gem: 'gem', bgem: 'gem', energy: 'energy', shield: 'shield', power: 'power', nova: 'nova', crate: 'crate' };
 function drawMissileAt(prog, p, v, s) {
@@ -4540,7 +4607,7 @@ function campShadowPass() {
   gl.useProgram(P_SHH.p);
   gl.uniformMatrix4fv(P_SHH.u.uVP, false, SVP);
   for (const e of ENT) if (e.d.air && !e.dead) drawEntity(P_SHH, e, true);
-  if (G.boss && G.boss.d.air) drawBoss(P_SHH, G.boss, true);
+  if (G.boss) drawBoss(P_SHH, G.boss, true);
   ES_C = C;
 }
 const SPR_MAX = 2600, sprData = new Float32Array(SPR_MAX * 10);
@@ -4947,6 +5014,7 @@ window.__patrol = {
   cloudAt: (x, z) => cloudAt(x, z),
   debug: () => ({ cam: { pos: CAM.pos, F: CAM.F }, jet: J.pos, f: J.f, missiles: missiles.map((m) => ({ pos: m.pos, target: m.target, mode: m.mode, age: m.age, vel: m.vel })), impacts: impacts.slice() }),
   endAttract: () => endAttract(),
+  dbg: (src) => eval(src),
   camp: {
     state: () => ({ mode: MODE, phase: G.phase, lvl: G.lvl, t: G.t, credits: G.credits, score: G.score, hull: G.hull, shield: G.shield, lives: G.lives, cannon: G.cannon, nova: G.nova,
       ents: ENT.length, air: ENT.filter((e) => e.d.air).length, gnd: ENT.filter((e) => !e.d.air && !e.wreck).length, pb: PB.length, eb: EB.length, pk: PK.length, boss: G.boss ? { key: G.boss.key, hp: G.boss.coreHp, parts: G.boss.parts.filter((p) => p.alive).length, enter: G.boss.enter, u: G.boss.u, w: G.boss.w } : null,
