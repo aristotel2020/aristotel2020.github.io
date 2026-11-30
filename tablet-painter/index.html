@@ -362,8 +362,9 @@
     <li><b>Select tool</b>: draw a lasso, rectangle or ellipse. Painting, erasing, Fill and Clear only affect the selected area. Tap the select button again for shape and add / subtract.</li>
     <li>The <b>mirror</b> button flips the view (not the picture). The <b>lock</b> button freezes pan, zoom and rotation.</li>
     <li>Your palm is ignored while the pen is near the screen.</li>
+    <li><b>Brushes build up</b> like paint: going over the same spot again, even within one stroke, makes it stronger. One pass gives the Opacity you set (times Flow and, if switched on, pressure). The eraser works the same way.</li>
     <li><b>Inking brush</b> (B): crisp lines; at 100% hardness the edges are pixel-hard, with no smoothing at all. <b>Airbrush</b> (A): a very soft, fuzzy spray that builds up as you go over it.</li>
-    <li><b>Pencil</b>: tap the brush button again and pick Pencil. It has paper grain. Turn on Pressure → density to press lightly for a grainy line and harder to fill it in; with it off, the line is even and Density sets how grainy it is.</li>
+    <li><b>Pencil</b>: tap the brush button again and pick Pencil. It has paper grain. Going over a line again builds it up, like real graphite. Turn on Pressure → density to press lightly for a grainy line and harder to fill it in; with it off, the line is even and Density sets how grainy it is.</li>
     <li><b>Alpha lock</b> (layers panel, or /): you can only paint over what is already on the layer; transparent areas stay transparent and edges keep their softness. Great for shading inside a shape. The eraser does nothing on a locked layer.</li>
     <li><b>Fill brush</b> (brush settings, or F): colours like a paint bucket, but only inside the brush circle: from the middle of the brush out to the nearest line, never past it. Drag it around inside your line art. It reads the lines from all layers, or from the other layers only. Tolerance sets how different a colour must be to count as a line; Grow tucks the colour under the lines' soft edges.</li>
     <li><b>Brush settings</b>: tap the active brush or eraser button again. A test stroke at the top shows what the brush will paint.</li>
@@ -379,7 +380,7 @@
   <div class="btns"><button class="btn pri" data-close>OK</button></div>
 </div></div>
 
-<svg width="0" height="0" style="position:absolute" id="filters"><filter id="lumAlpha" color-interpolation-filters="sRGB"><feColorMatrix type="luminanceToAlpha"/></filter></svg>
+<svg width="0" height="0" style="position:absolute" id="filters"><filter id="lumAlpha" color-interpolation-filters="sRGB"><feColorMatrix type="luminanceToAlpha"/></filter><filter id="alphaRed" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0.45 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1"/></filter></svg>
 <input type="file" id="fileIn" accept="image/*" hidden>
 <div id="toast"></div>
 
@@ -712,7 +713,7 @@ function chanSprite(ch, level, hard) {
   chanSprites.set(key, c);
   return c;
 }
-// Pencil: the stroke is a "pressure" mask M (0..0.62 in the red channel, same lighten trick as above). A fixed paper
+// Pencil: the stroke is a graphite amount M in the red channel (added up dab by dab, see dab()). A fixed paper
 // grain G (0..0.5, tiled in canvas space so it stays put under repeated strokes) is added, and a pixel
 // gets graphite where M + G rises above 0.5. A light touch only catches the high points of the paper;
 // pressing harder fills in the valleys. Texture sets how soft that threshold is.
@@ -772,6 +773,14 @@ function pencilMask(r, ts) {               // fills tmp's rect r with the pencil
     pscx.globalCompositeOperation = 'lighter';
     grainPat.setTransform(new DOMMatrix([gs, 0, 0, gs, -r.x, -r.y]));
     pscx.fillStyle = grainPat; pscx.fillRect(0, 0, r.w, r.h);
+    // Graphite already on the layer from earlier strokes: its coverage, softened over a few pixels (so the
+    // grain valleys between earlier marks count as "drawn in" too), adds 0.45 × that to the red sum. Each
+    // new pass over the same area therefore fills in more of the paper, the way pencil builds up.
+    // (Drawn with a margin, so the softening is the same whichever piece of the stroke is being shown.)
+    const m = Math.ceil(6 * gs);
+    pscx.filter = `blur(${(2 * gs).toFixed(1)}px) url(#alphaRed)`;
+    pscx.drawImage(snap, r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m, -m, -m, r.w + 2 * m, r.h + 2 * m);
+    pscx.filter = 'none';
     tctx.filter = 'url(#' + pencilFilter(ts.grain) + ')';
     tctx.drawImage(pencilScr, 0, 0, r.w, r.h, r.x, r.y, r.w, r.h);
     tctx.filter = 'none';
@@ -779,12 +788,13 @@ function pencilMask(r, ts) {               // fills tmp's rect r with the pencil
     tctx.fillStyle = stroke.col; tctx.fillRect(r.x, r.y, r.w, r.h);
   } else {                                 // CPU fallback, same maths
     const g = bctx.getImageData(r.x, r.y, r.w, r.h).data, out = tctx.createImageData(r.w, r.h), o = out.data;
+    const e = snapCtx.getImageData(r.x, r.y, r.w, r.h).data;           // graphite already there (not softened here)
     const [cr, cg, cb] = hexRgb(stroke.col), w = pencilSoftness(ts.grain);
     for (let j = 0, i = 0; j < r.h; j++) {
       const gy = (Math.floor((r.y + j) / gs) & 255) << 8;
       for (let x = 0; x < r.w; x++, i += 4) {
         const G = grain.data[gy | (Math.floor((r.x + x) / gs) & 255)];
-        o[i] = cr; o[i + 1] = cg; o[i + 2] = cb; o[i + 3] = clamp(((g[i] + G) / 255 - 0.5) / w, 0, 1) * g[i + 1];
+        o[i] = cr; o[i + 1] = cg; o[i + 2] = cb; o[i + 3] = clamp(((g[i] + G + 0.45 * e[i + 3]) / 255 - 0.5) / w, 0, 1) * g[i + 1];
       }
     }
     tctx.putImageData(out, r.x, r.y);
@@ -854,22 +864,26 @@ function dab(x, y, p) {
   }
   let r = radiusAt(p), a = st.ts.flow * (prefs.pFlow ? p : 1);
   if (r < 0.5) { a *= r / 0.5; r = 0.5; }
+  if (st.build) a = buildAlpha(st, a * (prefs.pOp ? p : 1), r, p);
   if (a <= 0.002) return;
   bctx.globalAlpha = a;
   const q = v => Math.max(1, Math.round(v * 32)) / 32;
   if (st.pencil) {
-    // Pencil: red = how far the paper grain fills in (Density, × pressure with Pressure → density on;
-    // 0..0.62, the grain 0..0.5 is added later and paint shows above 0.5); green = opacity (× pressure
-    // with Pressure → opacity on). 'lighten' keeps each channel's strongest value, so dabs never pile up.
-    const dl = q((st.ts.pDensity ? p : 1) * (st.ts.density ?? 1)) * 0.62, ol = q(prefs.pOp ? p : 1);
-    if (st.hard) {
-      bctx.beginPath(); bctx.arc(x, y, r, 0, TAU);
-      bctx.fillStyle = `rgb(${Math.round(dl * 255)},0,0)`; bctx.fill();
-      bctx.fillStyle = `rgb(0,${Math.round(ol * 255)},0)`; bctx.fill();
-    } else {
-      bctx.drawImage(chanSprite(0, dl, st.ts.hardness), x - r, y - r, r * 2, r * 2);
-      bctx.drawImage(chanSprite(1, ol, st.ts.hardness), x - r, y - r, r * 2, r * 2);
-    }
+    // Pencil, like real graphite: red = graphite laid down. Every dab ADDS a little ('lighter'), so going
+    // over the same spot again, even within one stroke, fills in more of the paper grain. One pass lays
+    // down about Density × 0.62 (× pressure with Pressure → density on): each dab adds that amount divided
+    // by how many dabs cover a point in one pass. The grain (0..0.5) is added when the stroke is shown and
+    // paint appears where the sum passes 0.5. Green = opacity (× pressure with Pressure → opacity on),
+    // which keeps its strongest value ('lighten'), so one stroke stays even in strength.
+    const dep = (st.ts.pDensity ? p : 1) * (st.ts.density ?? 1) * 0.62 * 1.2;   // (1.2: soft dab edges add less than the count says)
+    const n = 2 * r / spacingAt(p) * (st.hard ? 1 : 0.5 + st.ts.hardness / 2);   // dabs over a point in one pass
+    bctx.globalCompositeOperation = 'lighter'; bctx.globalAlpha = clamp(a * dep / Math.max(1, n), 0, 1);
+    if (st.hard) { bctx.fillStyle = '#f00'; bctx.beginPath(); bctx.arc(x, y, r, 0, TAU); bctx.fill(); }
+    else bctx.drawImage(chanSprite(0, 1, st.ts.hardness), x - r, y - r, r * 2, r * 2);
+    bctx.globalCompositeOperation = 'lighten'; bctx.globalAlpha = a;
+    const ol = q(prefs.pOp ? p : 1);
+    if (st.hard) { bctx.fillStyle = `rgb(0,${Math.round(ol * 255)},0)`; bctx.beginPath(); bctx.arc(x, y, r, 0, TAU); bctx.fill(); }
+    else bctx.drawImage(chanSprite(1, ol, st.ts.hardness), x - r, y - r, r * 2, r * 2);
   } else if (st.mask) {
     const lv = q(p);
     if (st.pixel) { const v = Math.round(lv * 255); bctx.fillStyle = `rgb(${v},${v},${v})`; pixelDab(bctx, x, y, r); }
@@ -883,6 +897,17 @@ function dab(x, y, p) {
     if (x - r - 2 < b.x0) b.x0 = x - r - 2; if (y - r - 2 < b.y0) b.y0 = y - r - 2;
     if (x + r + 2 > b.x1) b.x1 = x + r + 2; if (y + r + 2 > b.y1) b.y1 = y + r + 2;
   }
+}
+// Brushes build up, like paint (inking brush, airbrush, eraser): every dab lays a little over what the
+// stroke has laid already (source-over in the stroke buffer, which goes onto the layer at full strength),
+// so wherever a stroke passes again, even crossing itself, it gets stronger. Each dab's strength is set so
+// that ONE pass over a point gives exactly Opacity × the rest (flow, pressure): n dabs cover a point in one
+// pass (fewer, in effect, for soft dabs), and n dabs of strength a leave 1 − (1 − a)^n.
+function buildAlpha(st, k, r, p) {
+  const T = clamp(st.ts.opacity * k, 0, 0.995), h = st.ts.hardness;
+  const avg = st.pixel || st.hard ? 1 : st.air ? h + (1 - h) * 0.375 : 0.5 + h / 2;   // mean dab strength across it
+  const n = Math.max(1, 2 * r / spacingAt(p) * avg);
+  return 1 - Math.pow(1 - T, 1 / n);
 }
 function walkTo(x, y, p) {                 // stamp dabs along a straight piece, carrying spacing over
   const st = stroke, L = st.last, dx = x - L.x, dy = y - L.y, d = Math.hypot(dx, dy);
@@ -1315,11 +1340,12 @@ function beginStroke(e, t) {
   const ref = fillB ? getFillRef(ts.ref) : null;       // what the fill brush looks at, before anything changes
   ensureSprite(t, ts, kind);
   snapCtx.globalCompositeOperation = 'copy'; snapCtx.drawImage(L.canvas, 0, 0); snapCtx.globalCompositeOperation = 'source-over';
-  const pop = prefs.pOp && !pencil, mask = pop || pencil, col = t === 'eraser' ? '#000' : colorHex();
+  // (only the pencil and the fill brush use a grey mask buffer now; the other brushes build up colour directly)
+  const pop = prefs.pOp && fillB, mask = pencil || pop, build = !pencil && !fillB, col = t === 'eraser' ? '#000' : colorHex();
   bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1;
   if (mask) { bctx.fillStyle = '#000'; bctx.fillRect(0, 0, doc.w, doc.h); bctx.globalCompositeOperation = 'lighten'; }
   else { bctx.clearRect(0, 0, doc.w, doc.h); bctx.fillStyle = col; }
-  stroke = { L, t, ts, pop, pencil, mask, col, hard: ts.hardness >= 0.99, pts: [], sm: null, raw: null, last: null, toNext: 0,
+  stroke = { L, t, ts, pop, pencil, mask, build, air: kind === 'air', col, hard: ts.hardness >= 0.99, pts: [], sm: null, raw: null, last: null, toNext: 0,
              minD: 0.4 / V.s, bb: emptyBB(), dirty: emptyBB(), id: e.pointerId, ptype: e.pointerType, sx: e.clientX, sy: e.clientY,
              pixel: kind === 'ink' && ts.hardness >= 0.995,
              taper: e.pointerType === 'touch' && prefs.fingerTaper > 0 && !fillB ? prefs.fingerTaper * 160 / V.s : 0, dist: 0, tl: null, rec: [] };
@@ -1362,7 +1388,7 @@ function flushStroke() {
   c.save();
   c.clearRect(r.x, r.y, r.w, r.h);
   c.drawImage(snap, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
-  c.globalAlpha = st.ts.opacity;
+  c.globalAlpha = st.build ? 1 : st.ts.opacity;      // (building brushes put Opacity into each dab instead)
   c.globalCompositeOperation = st.t === 'eraser' ? 'destination-out' : st.L.alock ? 'source-atop' : 'source-over';
   c.drawImage(src, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
   c.restore();
@@ -1432,12 +1458,12 @@ function renderSample() {
     Lc.clearRect(0, 0, W, H);
     if (t === 'eraser') { Lc.fillStyle = '#8b909a'; Lc.fillRect(0, 0, W, H); }   // the eraser rubs out a grey band
     snapCtx.globalCompositeOperation = 'copy'; snapCtx.drawImage(S.L, 0, 0); snapCtx.globalCompositeOperation = 'source-over';
-    const pencil = kind === 'pencil', fillK = kind === 'fill', pop = prefs.pOp && !pencil, mask = pop || pencil, col = t === 'eraser' ? '#000' : colorHex();
+    const pencil = kind === 'pencil', fillK = kind === 'fill', pop = prefs.pOp && fillK, mask = pencil || pop, build = !pencil && !fillK, col = t === 'eraser' ? '#000' : colorHex();
     ensureSprite(t, ts, kind);
     bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1;
     if (mask) { bctx.fillStyle = '#000'; bctx.fillRect(0, 0, W, H); bctx.globalCompositeOperation = 'lighten'; }
     else { bctx.clearRect(0, 0, W, H); bctx.fillStyle = col; }
-    stroke = { L: { ctx: Lc, canvas: S.L }, t, ts, pop, pencil, mask, col, hard: ts.hardness >= 0.99, pts: [], sm: null, raw: null,
+    stroke = { L: { ctx: Lc, canvas: S.L }, t, ts, pop, pencil, mask, build, air: kind === 'air', col, hard: ts.hardness >= 0.99, pts: [], sm: null, raw: null,
                last: null, toNext: 0, minD: 0.4, bb: emptyBB(), dirty: emptyBB(), id: -1, pixel: kind === 'ink' && ts.hardness >= 0.995 };
     const pad = ts.size * 0.6 + 8, amp = Math.max(0, H / 2 - pad) * 0.8, n = 160;
     if (fillK) {                                 // an outline (and a ring inside it) for the fill to stop at
