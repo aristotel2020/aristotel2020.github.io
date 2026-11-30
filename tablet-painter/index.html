@@ -142,6 +142,18 @@
   .pc .pa { display:flex; gap:3px; padding:6px; }
   .pc .pa button { flex:1; padding:8px 0; border-radius:6px; font-size:12px; background:#2b2d33; }
   .pc .pa button:active { background:#4a4e59; }
+  .pc { position:relative; }
+  .pc .chk { position:absolute; top:8px; left:8px; width:28px; height:28px; border-radius:50%; border:2px solid #fff; background:#0008;
+    display:none; place-items:center; pointer-events:none; }
+  .pc .chk svg { width:18px; height:18px; stroke-width:3; opacity:0; }
+  #dProj.sel .pc .chk { display:grid; }
+  #dProj.sel .pc .pa { display:none; }
+  #dProj.sel .pc { cursor:pointer; }
+  .pc.picked { border-color:var(--acc); }
+  .pc.picked .chk { background:var(--acc); border-color:var(--acc); }
+  .pc.picked .chk svg { opacity:1; }
+  .btn.danger { background:#b3392f; color:#fff; }
+  .btn:disabled { opacity:.45; }
   #pFx { left:50%; transform:translateX(-50%); width:min(320px, 94vw); }
   .fxItem { display:flex; gap:12px; align-items:center; width:100%; padding:12px; border-radius:10px; background:var(--panel2); text-align:left; }
   .fxItem:active { background:#4a4e59; }
@@ -226,7 +238,7 @@
 
 <div class="pop" id="pBrush">
 <div class="pbcols"><div>
-  <div class="seg" id="brushKind" style="margin-bottom:10px"><button data-k="brush">Round brush</button><button data-k="pencil">Pencil</button><button data-k="fill">Fill brush</button></div>
+  <div class="seg" id="brushKind" style="margin-bottom:10px"><button data-k="ink">Inking</button><button data-k="air">Airbrush</button><button data-k="pencil">Pencil</button><button data-k="fill">Fill</button></div>
   <canvas id="sample"></canvas>
   <div class="hint" id="sampleNote" style="margin:4px 0 10px"></div>
   <h3 id="pbTitle">Brush</h3>
@@ -234,7 +246,8 @@
     <div class="row"><label>Texture</label><input type="range" id="rGrain" min="0" max="100"><output id="oGrain"></output></div>
     <div class="row"><label>Grain size</label><input type="range" id="rGScale" min="50" max="400" step="10"><output id="oGScale"></output></div>
     <div class="row"><label>Density</label><input type="range" id="rDensity" min="5" max="100"><output id="oDensity"></output></div>
-    <div class="hint" style="margin:-4px 0 8px">Density: how much of the paper grain fills in. With Pressure → opacity on, pressing harder fills in more, up to this.</div>
+    <div class="row"><label>Pressure → density</label><input type="checkbox" id="cPDens"></div>
+    <div class="hint" style="margin:-4px 0 8px">Density: how much of the paper grain fills in. With Pressure → density on, pressing harder fills in more, up to this.</div>
   </div>
   <div id="fillRows">
     <div class="row"><label>Tolerance</label><input type="range" id="rFTol" min="0" max="100"><output id="oFTol"></output></div>
@@ -251,6 +264,8 @@
   <div class="row"><label>Min size</label><input type="range" id="rPMin" min="0" max="100"><output id="oPMin"></output></div>
   <div class="row"><label>Pressure → opacity</label><input type="checkbox" id="cPOp"></div>
   <div class="row"><label>Pressure → flow</label><input type="checkbox" id="cPFlow"></div>
+  <div class="row"><label>Finger taper</label><input type="range" id="rTaper" min="0" max="100"><output id="oTaper"></output></div>
+  <div class="hint" style="margin:-4px 0 8px">With Finger draws on, finger strokes get a pen-like pressure that rises at the start and falls at the end (the end tapers when you lift). The Pressure switches above decide what it changes.</div>
 </div><div>
   <h3>Pressure curve</h3>
   <canvas id="curve"></canvas>
@@ -330,8 +345,9 @@
 
 <div class="modal" id="dProj"><div class="card">
   <div id="projHead"><h2>Projects</h2>
-    <div class="grp"><button class="btn" id="pjOpenFile">Open file…</button><button class="btn" id="pjNew">New</button><button class="btn pri" data-close>Close</button></div></div>
-  <p style="margin:0 0 10px;font-size:13px">Every painting saves itself here with all its layers. Tap a picture to open it. <b>Export</b> writes a .tpaint file (a backup you can open again later or on another device).</p>
+    <div class="grp" id="pjNormal"><button class="btn" id="pjSelect">Select</button><button class="btn" id="pjOpenFile">Open file…</button><button class="btn" id="pjNew">New</button><button class="btn pri" data-close>Close</button></div>
+    <div class="grp" id="pjSelBar" style="display:none"><button class="btn" id="pjAll">Select all</button><button class="btn danger" id="pjDelSel">Delete</button><button class="btn" id="pjSelDone">Cancel</button></div></div>
+  <p style="margin:0 0 10px;font-size:13px">Every painting saves itself here with all its layers. Tap a picture to open it. <b>Select</b> lets you tick several to delete together. <b>Export</b> writes a .tpaint file (a backup you can open again later or on another device).</p>
   <div id="projGrid"></div>
 </div></div>
 <input type="file" id="projIn" hidden>
@@ -346,7 +362,8 @@
     <li><b>Select tool</b>: draw a lasso, rectangle or ellipse. Painting, erasing, Fill and Clear only affect the selected area. Tap the select button again for shape and add / subtract.</li>
     <li>The <b>mirror</b> button flips the view (not the picture). The <b>lock</b> button freezes pan, zoom and rotation.</li>
     <li>Your palm is ignored while the pen is near the screen.</li>
-    <li><b>Pencil</b>: tap the brush button again and pick Pencil. It has paper grain. Turn on Pressure → opacity to press lightly for a grainy line and harder to fill it in; with it off, the line is even and Density sets how grainy it is.</li>
+    <li><b>Inking brush</b> (B): crisp lines; at 100% hardness the edges are pixel-hard, with no smoothing at all. <b>Airbrush</b> (A): a very soft, fuzzy spray that builds up as you go over it.</li>
+    <li><b>Pencil</b>: tap the brush button again and pick Pencil. It has paper grain. Turn on Pressure → density to press lightly for a grainy line and harder to fill it in; with it off, the line is even and Density sets how grainy it is.</li>
     <li><b>Alpha lock</b> (layers panel, or /): you can only paint over what is already on the layer; transparent areas stay transparent and edges keep their softness. Great for shading inside a shape. The eraser does nothing on a locked layer.</li>
     <li><b>Fill brush</b> (brush settings, or F): colours like a paint bucket, but only inside the brush circle: from the middle of the brush out to the nearest line, never past it. Drag it around inside your line art. It reads the lines from all layers, or from the other layers only. Tolerance sets how different a colour must be to count as a line; Grow tucks the colour under the lines' soft edges.</li>
     <li><b>Brush settings</b>: tap the active brush or eraser button again. A test stroke at the top shows what the brush will paint.</li>
@@ -356,7 +373,7 @@
     <li><b>Clip ↓</b> (layers panel): the layer only shows where the layer under it has paint, like a mask; you can still paint anywhere on it and turn Clip off again to see everything. Several clipped layers in a row all clip to the first unclipped layer below them. Hiding that layer or lowering its opacity applies to its clipped layers too. <b>Merge ↓</b> on a clipped layer bakes it into the layer below for good (Undo still brings it back).</li>
     <li>Tapping the canvas closes any open panel without painting.</li>
     <li>While you draw, bars and sliders the pen comes near fade away so you can paint under them; they come back when you lift the pen (switch it off in the menu: Hide UI near the pen).</li>
-    <li>Keyboard: B brush, P pencil, F fill brush, E eraser, I eyedropper, S select, M mirror, K lock view, Ctrl+D deselect, Ctrl+Alt+G clip layer, / alpha lock, [ ] size, Ctrl+Z / Ctrl+Y, 0 fit, L layers, mouse wheel zoom, Space+drag or middle drag to pan.</li>
+    <li>Keyboard: B inking brush, A airbrush, P pencil, F fill brush, E eraser, I eyedropper, S select, M mirror, K lock view, Ctrl+D deselect, Ctrl+Alt+G clip layer, / alpha lock, [ ] size, Ctrl+Z / Ctrl+Y, 0 fit, L layers, mouse wheel zoom, Space+drag or middle drag to pan.</li>
     <li>Your painting is saved automatically on this device.</li>
   </ul>
   <div class="btns"><button class="btn pri" data-close>OK</button></div>
@@ -395,14 +412,15 @@ let damage = null;                                // or just this doc-space box 
 let compGen = 0;                                  // bumped for every new document (layer ids start again at 1)
 
 const tools = {
-  brush:  { size: 14, opacity: 1, flow: 1, hardness: 0.8, spacing: 0.08 },
+  ink:    { size: 14, opacity: 1, flow: 1, hardness: 0.8, spacing: 0.08 },     // 100% hardness: pixel-hard edges
+  air:    { size: 120, opacity: 1, flow: 0.15, hardness: 0, spacing: 0.04 },  // soft spray that builds up
   pencil: { size: 7, opacity: 0.9, flow: 1, hardness: 0.4, spacing: 0.05, grain: 0.3, grainScale: 1, density: 1 },
   eraser: { size: 50, opacity: 1, flow: 1, hardness: 0.8, spacing: 0.08 },
   fill:   { size: 300, opacity: 1, flow: 1, hardness: 1, spacing: 0.25, tol: 0.25, grow: 2, ref: 'all' },
 };
-let brushKind = 'brush';                           // what the brush tool paints with: 'brush' (round) or 'pencil'
+let brushKind = 'ink';                             // what the brush tool paints with: 'ink', 'air', 'pencil' or 'fill'
 const prefs = { smoothing: 0.3, pSize: true, pMin: 0.15, pFlow: false, pOp: false, curve: [[0, 0], [1, 1]], fingerDraw: false,
-                rotate: true, lockView: false, selShape: 'lasso', selMode: 'new', autoHide: true };
+                rotate: true, lockView: false, selShape: 'lasso', selMode: 'new', autoHide: true, fingerTaper: 0.5 };
 let tool = 'brush', prevTool = 'brush', paintTool = 'brush';
 let color = { h: 215, s: 0.85, v: 0.25 };
 let recent = [];
@@ -643,17 +661,25 @@ function updateUndoBtns() { $('#bUndo').disabled = !undoStack.length; $('#bRedo'
 // dabs in one stroke never darken past the chosen opacity.
 const sprite = makeCanvas(256, 256), spx = sprite.getContext('2d');
 let spriteKey = '';
-function ensureSprite(t, ts) {
-  const rgb = t === 'eraser' ? [0, 0, 0] : hsv2rgb(color);
-  const h = ts.hardness, key = rgb.join() + '|' + h;
-  if (key === spriteKey) return; spriteKey = key;
+// How a dab fades from its hard core (the Hardness share of the radius) to its edge: the inking brush and
+// eraser use a short smooth fall-off; the airbrush a long Gaussian one, so it stays fuzzy far out.
+let spriteProfile = 'round';
+const AIR_K = 5.5, AIR_E = Math.exp(-AIR_K);
+function falloff(u) {                            // u: 0 at the core's edge … 1 at the dab's edge → alpha
+  return spriteProfile === 'air' ? (Math.exp(-AIR_K * u * u) - AIR_E) / (1 - AIR_E) : 1 - u * u * (3 - 2 * u);
+}
+function profileStops(g, h, rgbStr) {
+  g.addColorStop(0, `rgba(${rgbStr},1)`);
+  const n = spriteProfile === 'air' ? 16 : 10;
+  for (let i = 0; i <= n; i++) { const u = i / n; g.addColorStop(Math.min(1, h + (1 - h) * u), `rgba(${rgbStr},${falloff(u).toFixed(4)})`); }
+}
+function ensureSprite(t, ts, kind) {
+  const rgb = t === 'eraser' ? [0, 0, 0] : hsv2rgb(color), profile = kind === 'air' ? 'air' : 'round';
+  const h = ts.hardness, key = rgb.join() + '|' + h + '|' + profile;
+  if (key === spriteKey) return; spriteKey = key; spriteProfile = profile;
   spx.clearRect(0, 0, 256, 256);
-  const g = spx.createRadialGradient(128, 128, 0, 128, 128, 128), [r, gg, b] = rgb;
-  g.addColorStop(0, `rgba(${r},${gg},${b},1)`);
-  for (let i = 0; i <= 10; i++) {
-    const f = i / 10, a = 1 - f * f * (3 - 2 * f);
-    g.addColorStop(Math.min(1, h + (1 - h) * f), `rgba(${r},${gg},${b},${a.toFixed(3)})`);
-  }
+  const g = spx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  profileStops(g, h, rgb.join(','));
   spx.fillStyle = g; spx.fillRect(0, 0, 256, 256);
   graySprites.clear();
 }
@@ -666,17 +692,27 @@ function graySprite(level, hard) {
   if (c) return c;
   c = makeCanvas(128, 128); const x = c.getContext('2d'), v = Math.round(level * 255);
   const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, `rgba(${v},${v},${v},1)`);
-  for (let i = 0; i <= 10; i++) {
-    const f = i / 10, a = 1 - f * f * (3 - 2 * f);
-    g.addColorStop(Math.min(1, hard + (1 - hard) * f), `rgba(${v},${v},${v},${a.toFixed(3)})`);
-  }
+  profileStops(g, hard, v + ',' + v + ',' + v);
   x.fillStyle = g; x.fillRect(0, 0, 128, 128);
   graySprites.set(level, c);
   return c;
 }
 
-// Pencil: the stroke is a grey "pressure" mask M (0..0.62, same lighten trick as above). A fixed paper
+// Pencil dabs: a red-only or green-only soft dot at one level (red carries density, green opacity).
+const chanSprites = new Map();
+function chanSprite(ch, level, hard) {
+  const key = ch + '|' + level + '|' + hard;
+  let c = chanSprites.get(key);
+  if (c) return c;
+  if (chanSprites.size > 160) chanSprites.clear();
+  c = makeCanvas(128, 128); const x = c.getContext('2d'), v = Math.round(level * 255);
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64), was = spriteProfile;
+  spriteProfile = 'round'; profileStops(g, hard, ch ? `0,${v},0` : `${v},0,0`); spriteProfile = was;
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  chanSprites.set(key, c);
+  return c;
+}
+// Pencil: the stroke is a "pressure" mask M (0..0.62 in the red channel, same lighten trick as above). A fixed paper
 // grain G (0..0.5, tiled in canvas space so it stays put under repeated strokes) is added, and a pixel
 // gets graphite where M + G rises above 0.5. A light touch only catches the high points of the paper;
 // pressing harder fills in the valleys. Texture sets how soft that threshold is.
@@ -704,21 +740,27 @@ const grain = (() => {
   const canvas = makeCanvas(N, N), cx = canvas.getContext('2d'), img = cx.createImageData(N, N);
   for (let i = 0; i < N * N; i++) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = data[i]; img.data[i * 4 + 3] = 255; }
   cx.putImageData(img, 0, 0);
-  return { canvas, data };
+  const red = makeCanvas(N, N), rx = red.getContext('2d'), ri = rx.createImageData(N, N);   // the same grain in red only
+  for (let i = 0; i < N * N; i++) { ri.data[i * 4] = data[i]; ri.data[i * 4 + 3] = 255; }
+  rx.putImageData(ri, 0, 0);
+  return { canvas, red, data };
 })();
 const pencilScr = makeCanvas(64, 64), pscx = pencilScr.getContext('2d');
-const grainPat = pscx.createPattern(grain.canvas, 'repeat');
+const grainPat = pscx.createPattern(grain.red, 'repeat');
 const pencilFilters = new Set();
 const pencilSoftness = tex => Math.round((0.04 + 0.36 * tex) * 100) / 100;     // width of the threshold ramp
-function pencilFilter(tex) {               // SVG filter: grey M+G → alpha ramp from 0.5 to 0.5 + softness
-  const w = pencilSoftness(tex), id = 'pencil' + Math.round(w * 100);
+function pencilFilter(tex) {               // SVG filter: alpha = ramp(red: M+G, from 0.5 to 0.5 + softness) × green (opacity)
+  const w = pencilSoftness(tex), id = 'pencilRG' + Math.round(w * 100);
   if (!pencilFilters.has(id)) {
     const NS = 'http://www.w3.org/2000/svg', f = document.createElementNS(NS, 'filter');
+    const el = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
     f.id = id; f.setAttribute('color-interpolation-filters', 'sRGB');
-    const m = document.createElementNS(NS, 'feColorMatrix'); m.setAttribute('type', 'luminanceToAlpha');
-    const ct = document.createElementNS(NS, 'feComponentTransfer'), fa = document.createElementNS(NS, 'feFuncA');
-    fa.setAttribute('type', 'linear'); fa.setAttribute('slope', String(1 / w)); fa.setAttribute('intercept', String(-0.5 / w));
-    ct.append(fa); f.append(m, ct); $('#filters').append(f); pencilFilters.add(id);
+    const ct = el('feComponentTransfer', { in: 'r', result: 't' });
+    ct.append(el('feFuncA', { type: 'linear', slope: String(1 / w), intercept: String(-0.5 / w) }));
+    f.append(el('feColorMatrix', { in: 'SourceGraphic', type: 'matrix', values: '0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0', result: 'r' }), ct,
+             el('feColorMatrix', { in: 'SourceGraphic', type: 'matrix', values: '0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 1 0 0 0', result: 'o' }),
+             el('feComposite', { in: 't', in2: 'o', operator: 'arithmetic', k1: '1', k2: '0', k3: '0', k4: '0' }));
+    $('#filters').append(f); pencilFilters.add(id);
   }
   return id;
 }
@@ -742,11 +784,25 @@ function pencilMask(r, ts) {               // fills tmp's rect r with the pencil
       const gy = (Math.floor((r.y + j) / gs) & 255) << 8;
       for (let x = 0; x < r.w; x++, i += 4) {
         const G = grain.data[gy | (Math.floor((r.x + x) / gs) & 255)];
-        o[i] = cr; o[i + 1] = cg; o[i + 2] = cb; o[i + 3] = clamp(((g[i] + G) / 255 - 0.5) / w, 0, 1) * 255;
+        o[i] = cr; o[i + 1] = cg; o[i + 2] = cb; o[i + 3] = clamp(((g[i] + G) / 255 - 0.5) / w, 0, 1) * g[i + 1];
       }
     }
     tctx.putImageData(out, r.x, r.y);
   }
+}
+// Inking brush at 100% hardness: a dab is the whole pixels whose centres fall inside the circle, drawn as
+// pixel-aligned rows, so edges have no anti-aliasing at all (like a pixel-art brush).
+function pixelDab(c, x, y, r) {
+  c.beginPath();
+  let any = false;
+  for (let py = Math.floor(y - r), e = Math.ceil(y + r); py <= e; py++) {
+    const dy = py + 0.5 - y, h2 = r * r - dy * dy;
+    if (h2 < 0) continue;
+    const hw = Math.sqrt(h2), x0 = Math.ceil(x - hw - 0.5), x1 = Math.floor(x + hw - 0.5);
+    if (x1 >= x0) { c.rect(x0, py, x1 - x0 + 1, 1); any = true; }
+  }
+  if (!any) c.rect(Math.floor(x), Math.floor(y), 1, 1);   // tiny brush: at least the pixel under the centre
+  c.fill();
 }
 const emptyBB = () => ({ x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
 function clampBB(b) {
@@ -800,15 +856,27 @@ function dab(x, y, p) {
   if (r < 0.5) { a *= r / 0.5; r = 0.5; }
   if (a <= 0.002) return;
   bctx.globalAlpha = a;
-  if (st.mask) {
-    // Pencil: pressure only fills in the grain when "Pressure → opacity" is on; otherwise every dab
-    // uses the same level, set by the pencil's Density.
-    const m = st.pencil ? (prefs.pOp ? p : 1) * (st.ts.density ?? 1) : p;
-    let lv = Math.max(1, Math.round(m * 32)) / 32;
-    if (st.pencil) lv *= 0.62;             // pencil mask: 0..0.62, grain (0..0.5) is added on top; above 0.5 shows
-    if (st.hard) { const v = Math.round(lv * 255); bctx.fillStyle = `rgb(${v},${v},${v})`; bctx.beginPath(); bctx.arc(x, y, r, 0, TAU); bctx.fill(); }
+  const q = v => Math.max(1, Math.round(v * 32)) / 32;
+  if (st.pencil) {
+    // Pencil: red = how far the paper grain fills in (Density, × pressure with Pressure → density on;
+    // 0..0.62, the grain 0..0.5 is added later and paint shows above 0.5); green = opacity (× pressure
+    // with Pressure → opacity on). 'lighten' keeps each channel's strongest value, so dabs never pile up.
+    const dl = q((st.ts.pDensity ? p : 1) * (st.ts.density ?? 1)) * 0.62, ol = q(prefs.pOp ? p : 1);
+    if (st.hard) {
+      bctx.beginPath(); bctx.arc(x, y, r, 0, TAU);
+      bctx.fillStyle = `rgb(${Math.round(dl * 255)},0,0)`; bctx.fill();
+      bctx.fillStyle = `rgb(0,${Math.round(ol * 255)},0)`; bctx.fill();
+    } else {
+      bctx.drawImage(chanSprite(0, dl, st.ts.hardness), x - r, y - r, r * 2, r * 2);
+      bctx.drawImage(chanSprite(1, ol, st.ts.hardness), x - r, y - r, r * 2, r * 2);
+    }
+  } else if (st.mask) {
+    const lv = q(p);
+    if (st.pixel) { const v = Math.round(lv * 255); bctx.fillStyle = `rgb(${v},${v},${v})`; pixelDab(bctx, x, y, r); }
+    else if (st.hard) { const v = Math.round(lv * 255); bctx.fillStyle = `rgb(${v},${v},${v})`; bctx.beginPath(); bctx.arc(x, y, r, 0, TAU); bctx.fill(); }
     else bctx.drawImage(graySprite(lv, st.ts.hardness), x - r, y - r, r * 2, r * 2);
   }
+  else if (st.pixel) pixelDab(bctx, x, y, r);
   else if (st.hard) { bctx.beginPath(); bctx.arc(x, y, r, 0, TAU); bctx.fill(); }
   else bctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
   for (const b of [st.bb, st.dirty]) {
@@ -1210,24 +1278,51 @@ function strokeInput(e) {
   uiFadeAt(e.clientX, e.clientY);
   stroke.sx = e.clientX; stroke.sy = e.clientY; updateCursor();   // the brush circle follows the pen while drawing
   const list = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
-  for (const ev of (list.length ? list : [e])) { const d = toDoc(ev.clientX, ev.clientY); addRaw(d.x, d.y, evPressure(ev)); }
+  for (const ev of (list.length ? list : [e])) { const d = toDoc(ev.clientX, ev.clientY); addRaw(d.x, d.y, stroke.taper ? fingerPressure(d) : evPressure(ev)); }
+}
+// Finger taper: a finger has no pressure, so a pretend one rises over the first stretch of the stroke
+// (length: Finger taper) and, once the finger lifts, the whole stroke is painted again with it falling
+// over the last stretch too. The points are kept for that (x, y, distance along the stroke).
+const taperAt = (d, L) => { const u = clamp(d / L, 0, 1); return u * u * (3 - 2 * u); };
+function fingerPressure(d) {
+  const st = stroke;
+  if (st.tl) st.dist += Math.hypot(d.x - st.tl.x, d.y - st.tl.y);
+  st.tl = d; st.rec.push(d.x, d.y, st.dist);
+  return taperAt(st.dist, st.taper);
+}
+function retaperStroke(st) {
+  const R = st.rec, total = R[R.length - 1], L = st.taper, old = clampBB(st.bb);
+  if (old) {                                     // wipe what was painted so far from the stroke buffer
+    bctx.save(); bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1;
+    if (st.mask) { bctx.fillStyle = '#000'; bctx.fillRect(old.x, old.y, old.w, old.h); } else bctx.clearRect(old.x, old.y, old.w, old.h);
+    bctx.restore();
+  }
+  Object.assign(st, { pts: [], sm: null, raw: null, last: null, toNext: 0 });
+  for (let i = 0; i < R.length; i += 3) addRaw(R[i], R[i + 1], taperAt(R[i + 2], L) * taperAt(total - R[i + 2], L));
+  if (old) markBB(st.dirty, old);                // the old stroke's area is redrawn from the snapshot too
+}
+function markBB(b, r) {
+  if (r.x < b.x0) b.x0 = r.x; if (r.y < b.y0) b.y0 = r.y;
+  if (r.x + r.w > b.x1) b.x1 = r.x + r.w; if (r.y + r.h > b.y1) b.y1 = r.y + r.h;
 }
 function beginStroke(e, t) {
   const L = activeLayer();
   if (!L.visible) { toast('This layer is hidden'); return false; }
   if (t === 'eraser' && L.alock) { toast('Alpha lock is on: the eraser can\'t change this layer (turn it off in Layers)', 2200); return false; }
   fullLayer(L);
-  const pencil = t === 'brush' && brushKind === 'pencil', fillB = t === 'brush' && brushKind === 'fill';
-  const ts = pencil ? tools.pencil : fillB ? tools.fill : tools[t];
+  const kind = t === 'brush' ? brushKind : t, pencil = kind === 'pencil', fillB = kind === 'fill';
+  const ts = tools[kind];
   const ref = fillB ? getFillRef(ts.ref) : null;       // what the fill brush looks at, before anything changes
-  ensureSprite(t, ts);
+  ensureSprite(t, ts, kind);
   snapCtx.globalCompositeOperation = 'copy'; snapCtx.drawImage(L.canvas, 0, 0); snapCtx.globalCompositeOperation = 'source-over';
   const pop = prefs.pOp && !pencil, mask = pop || pencil, col = t === 'eraser' ? '#000' : colorHex();
   bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1;
   if (mask) { bctx.fillStyle = '#000'; bctx.fillRect(0, 0, doc.w, doc.h); bctx.globalCompositeOperation = 'lighten'; }
   else { bctx.clearRect(0, 0, doc.w, doc.h); bctx.fillStyle = col; }
   stroke = { L, t, ts, pop, pencil, mask, col, hard: ts.hardness >= 0.99, pts: [], sm: null, raw: null, last: null, toNext: 0,
-             minD: 0.4 / V.s, bb: emptyBB(), dirty: emptyBB(), id: e.pointerId, ptype: e.pointerType, sx: e.clientX, sy: e.clientY };
+             minD: 0.4 / V.s, bb: emptyBB(), dirty: emptyBB(), id: e.pointerId, ptype: e.pointerType, sx: e.clientX, sy: e.clientY,
+             pixel: kind === 'ink' && ts.hardness >= 0.995,
+             taper: e.pointerType === 'touch' && prefs.fingerTaper > 0 && !fillB ? prefs.fingerTaper * 160 / V.s : 0, dist: 0, tl: null, rec: [] };
   if (fillB) stroke.fill = makeFill(ref, ts, col, doc.w, doc.h, mask);
   if (t === 'brush') addRecent(colorHex());
   uiFadeStart();
@@ -1281,6 +1376,7 @@ function endStroke() {
   const st = stroke; if (!st) return;
   uiFadeEnd();
   st.ending = true;                             // the fill brush finishes every dab it still has queued
+  if (st.taper && st.rec.length > 6) retaperStroke(st);
   if (st.raw && st.pts.length) {               // catch up with the pen (smoothing lag) and finish the curve
     pushPoint({ ...st.raw });
     const q = st.pts[st.pts.length - 1];
@@ -1323,7 +1419,7 @@ function renderSample() {
   if (!cssW || stroke) return;
   const DW = Math.round(cssW * d), DH = Math.round(cssH * d);
   if (cv.width !== DW || cv.height !== DH) { cv.width = DW; cv.height = DH; }
-  const kind = paintTool, t = kind === 'eraser' ? 'eraser' : 'brush', ts = tools[kind];
+  const kind = paintTool, t = kind === 'eraser' ? 'eraser' : 'brush', ts = tools[kind];   // (kind: ink, air, pencil, fill, eraser)
   const k = Math.min(1, cssH * 0.55 / ts.size);       // big brushes: show the sample zoomed out
   const W = Math.ceil(cssW / k), H = Math.ceil(cssH / k);
   if (!sampleDoc || sampleDoc.W !== W || sampleDoc.H !== H)
@@ -1337,12 +1433,12 @@ function renderSample() {
     if (t === 'eraser') { Lc.fillStyle = '#8b909a'; Lc.fillRect(0, 0, W, H); }   // the eraser rubs out a grey band
     snapCtx.globalCompositeOperation = 'copy'; snapCtx.drawImage(S.L, 0, 0); snapCtx.globalCompositeOperation = 'source-over';
     const pencil = kind === 'pencil', fillK = kind === 'fill', pop = prefs.pOp && !pencil, mask = pop || pencil, col = t === 'eraser' ? '#000' : colorHex();
-    ensureSprite(t, ts);
+    ensureSprite(t, ts, kind);
     bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1;
     if (mask) { bctx.fillStyle = '#000'; bctx.fillRect(0, 0, W, H); bctx.globalCompositeOperation = 'lighten'; }
     else { bctx.clearRect(0, 0, W, H); bctx.fillStyle = col; }
     stroke = { L: { ctx: Lc, canvas: S.L }, t, ts, pop, pencil, mask, col, hard: ts.hardness >= 0.99, pts: [], sm: null, raw: null,
-               last: null, toNext: 0, minD: 0.4, bb: emptyBB(), dirty: emptyBB(), id: -1 };
+               last: null, toNext: 0, minD: 0.4, bb: emptyBB(), dirty: emptyBB(), id: -1, pixel: kind === 'ink' && ts.hardness >= 0.995 };
     const pad = ts.size * 0.6 + 8, amp = Math.max(0, H / 2 - pad) * 0.8, n = 160;
     if (fillK) {                                 // an outline (and a ring inside it) for the fill to stop at
       const lc = (S.lines ||= makeCanvas(W, H)), lx = lc.getContext('2d');
@@ -2309,7 +2405,8 @@ addEventListener('keydown', e => {
   if (k === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); toggleAlphaLock(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === ' ') { spaceHeld = true; e.preventDefault(); }
-  else if (k === 'b') { setBrushKind('brush'); setTool('brush'); }
+  else if (k === 'b') { setBrushKind('ink'); setTool('brush'); }
+  else if (k === 'a') { setBrushKind('air'); setTool('brush'); }
   else if (k === 'p') { setBrushKind('pencil'); setTool('brush'); }
   else if (k === 'f') { setBrushKind('fill'); setTool('brush'); }
   else if (k === 'e') setTool('eraser');
@@ -2334,16 +2431,17 @@ function setTool(t) {
   syncSliders(); syncBrushPanel(); needRender = true; updateCursor();
 }
 const BRUSH_ICONS = {
-  brush: '<svg viewBox="0 0 24 24"><path d="M4 20.5c3.2 0 5-1.8 5-4.2a2.6 2.6 0 0 0-5.2 0c0 1.6.6 2.5.2 4.2z"/><path d="M8.4 14L19.6 2.8a1.5 1.5 0 0 1 2.1 2.1L10.5 16.1"/></svg>',
+  air: '<svg viewBox="0 0 24 24"><rect x="9.5" y="10" width="7" height="11" rx="2"/><path d="M11.5 10V7h3v3"/><path d="M6.5 6.5h.01M4 8.5h.01M6.5 10.5h.01M3.5 5h.01M4 12h.01"/></svg>',
+  ink: '<svg viewBox="0 0 24 24"><path d="M4 20.5c3.2 0 5-1.8 5-4.2a2.6 2.6 0 0 0-5.2 0c0 1.6.6 2.5.2 4.2z"/><path d="M8.4 14L19.6 2.8a1.5 1.5 0 0 1 2.1 2.1L10.5 16.1"/></svg>',
   pencil: '<svg viewBox="0 0 24 24"><path d="M16.2 3.8l4 4L8.6 19.4l-5.1 1.1 1.1-5.1L16.2 3.8z"/><path d="M13.6 6.4l4 4"/><path d="M4.6 15.4l4 4"/><path d="M3.5 20.5l.55-2.6 2.05 2.05z" fill="currentColor"/></svg>',
   fill: '<svg viewBox="0 0 24 24"><path d="M10.5 3.5l8 8-6.5 6.5a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8z"/><path d="M4 11.5h14.5"/><path d="M20 15s2 2.4 2 3.8a2 2 0 0 1-4 0c0-1.4 2-3.8 2-3.8z" fill="currentColor"/></svg>',
 };
-// The brush tool paints with a round brush or the pencil; each keeps its own size, opacity and settings.
+// The brush tool paints with the inking brush, airbrush, pencil or fill brush; each keeps its own size, opacity and settings.
 function setBrushKind(k) {
   brushKind = k;
   if (paintTool !== 'eraser') paintTool = k;
   const b = document.querySelector('.tool[data-tool="brush"]');
-  b.innerHTML = BRUSH_ICONS[k]; b.title = k === 'pencil' ? 'Pencil (P)' : k === 'fill' ? 'Fill brush (F)' : 'Brush (B)';
+  b.innerHTML = BRUSH_ICONS[k]; b.title = { ink: 'Inking brush (B)', air: 'Airbrush (A)', pencil: 'Pencil (P)', fill: 'Fill brush (F)' }[k];
   spriteKey = '';
   if (k !== 'fill') dropFillRef(); else fillRefSoon();
   syncSliders(); syncBrushPanel(); savePrefs(); needRender = true;
@@ -2378,7 +2476,7 @@ function bindRange(id, out, get, set, fmt) {
 }
 const pct = v => v + '%';
 const ranges = [
-  bindRange('#rHard', '#oHard', () => Math.round(sliderTool().hardness * 100), v => sliderTool().hardness = v / 100, pct),
+  bindRange('#rHard', '#oHard', () => Math.round(sliderTool().hardness * 100), v => sliderTool().hardness = v / 100, v => +v === 100 && paintTool === 'ink' ? 'Pixel' : v + '%'),
   bindRange('#rFlow', '#oFlow', () => Math.round(sliderTool().flow * 100), v => sliderTool().flow = v / 100, pct),
   bindRange('#rSpace', '#oSpace', () => Math.round(sliderTool().spacing * 100), v => sliderTool().spacing = v / 100, pct),
   bindRange('#rGrain', '#oGrain', () => Math.round(tools.pencil.grain * 100), v => tools.pencil.grain = v / 100, pct),
@@ -2386,6 +2484,7 @@ const ranges = [
   bindRange('#rDensity', '#oDensity', () => Math.round((tools.pencil.density ?? 1) * 100), v => tools.pencil.density = v / 100, pct),
   bindRange('#rSmooth', '#oSmooth', () => Math.round(prefs.smoothing * 100), v => prefs.smoothing = v / 100, pct),
   bindRange('#rPMin', '#oPMin', () => Math.round(prefs.pMin * 100), v => prefs.pMin = v / 100, pct),
+  bindRange('#rTaper', '#oTaper', () => Math.round(prefs.fingerTaper * 100), v => prefs.fingerTaper = v / 100, v => +v ? v + '%' : 'Off'),
   bindRange('#rFTol', '#oFTol', () => Math.round(tools.fill.tol * 100), v => tools.fill.tol = v / 100, pct),
   bindRange('#rFGrow', '#oFGrow', () => tools.fill.grow, v => tools.fill.grow = v, v => v + ' px'),
 ];
@@ -2480,8 +2579,9 @@ document.querySelectorAll('#curvePresets button').forEach(b => b.onclick = () =>
 $('#cPSize').onchange = e => { prefs.pSize = e.target.checked; savePrefs(); queueSample(); };
 $('#cPFlow').onchange = e => { prefs.pFlow = e.target.checked; savePrefs(); queueSample(); };
 $('#cPOp').onchange = e => { prefs.pOp = e.target.checked; savePrefs(); queueSample(); };
+$('#cPDens').onchange = e => { tools.pencil.pDensity = e.target.checked; savePrefs(); queueSample(); };
 function syncBrushPanel() {
-  $('#pbTitle').textContent = { brush: 'Round brush', pencil: 'Pencil', eraser: 'Eraser', fill: 'Fill brush' }[paintTool] + (paintTool === 'fill' ? '' : ' tip');
+  $('#pbTitle').textContent = { ink: 'Inking brush', air: 'Airbrush', pencil: 'Pencil', eraser: 'Eraser', fill: 'Fill brush' }[paintTool] + (paintTool === 'fill' ? '' : ' tip');
   $('#fillRows').style.display = paintTool === 'fill' ? '' : 'none';
   $('#rowHard').style.display = $('#rowFlow').style.display = paintTool === 'fill' ? 'none' : '';
   document.querySelectorAll('#fillRef button').forEach(b => b.classList.toggle('on', b.dataset.v === tools.fill.ref));
@@ -2489,7 +2589,7 @@ function syncBrushPanel() {
   document.querySelectorAll('#brushKind button').forEach(b => b.classList.toggle('on', b.dataset.k === brushKind));
   $('#pencilRows').style.display = paintTool === 'pencil' ? '' : 'none';
   ranges.forEach(r => r.sync());
-  $('#cPSize').checked = prefs.pSize; $('#cPFlow').checked = prefs.pFlow; $('#cPOp').checked = prefs.pOp;
+  $('#cPSize').checked = prefs.pSize; $('#cPFlow').checked = prefs.pFlow; $('#cPOp').checked = prefs.pOp; $('#cPDens').checked = !!tools.pencil.pDensity;
   requestAnimationFrame(drawCurve);              // after the panel is visible, so it has a size
   queueSample();
 }
@@ -2775,8 +2875,10 @@ function savePrefs() {
 function loadPrefs() {
   try {
     const d = JSON.parse(localStorage.getItem('tabletPainter.prefs') || 'null'); if (!d) return;
-    for (const k of ['brush', 'pencil', 'eraser', 'fill']) Object.assign(tools[k], d.tools?.[k]);
-    if (d.brushKind === 'pencil' || d.brushKind === 'fill') brushKind = d.brushKind;
+    if (d.tools?.brush && !d.tools.ink) d.tools.ink = d.tools.brush;   // the old round brush became the inking brush
+    for (const k of ['ink', 'air', 'pencil', 'eraser', 'fill']) Object.assign(tools[k], d.tools?.[k]);
+    if (tools.pencil.pDensity === undefined) tools.pencil.pDensity = !!d.prefs?.pOp;   // the pencil used to tie density to Pressure → opacity
+    brushKind = d.brushKind === 'brush' ? 'ink' : ['ink', 'air', 'pencil', 'fill'].includes(d.brushKind) ? d.brushKind : 'ink';
     Object.assign(prefs, d.prefs); delete prefs.pCurve;
     if (!Array.isArray(prefs.curve) || prefs.curve.length < 2 || prefs.curve[0][0] !== 0 || prefs.curve.at(-1)[0] !== 1) prefs.curve = [[0, 0], [1, 1]];
     if (d.color) color = d.color; if (d.recent) recent = d.recent;
@@ -2893,12 +2995,22 @@ let thumbUrls = [];
 async function renderProjects() {
   thumbUrls.forEach(u => URL.revokeObjectURL(u)); thumbUrls = [];
   const idx = await getIndex(), grid = $('#projGrid'); grid.innerHTML = '';
+  projIds = idx.map(p => p.id);
+  if (projSel) for (const id of [...projSel]) if (!projIds.includes(id)) projSel.delete(id);
+  syncProjHead();
   if (!idx.length) { grid.innerHTML = '<p>No projects yet.</p>'; return; }
   for (const p of idx) {
-    const card = document.createElement('div'); card.className = 'pc' + (p.id === projId ? ' cur' : '');
+    const card = document.createElement('div'); card.className = 'pc' + (p.id === projId ? ' cur' : '') + (projSel?.has(p.id) ? ' picked' : '');
     const img = document.createElement('img');
     if (p.thumb) { const u = URL.createObjectURL(p.thumb); thumbUrls.push(u); img.src = u; }
-    img.onclick = () => p.id === projId ? $('#dProj').classList.remove('open') : openProject(p.id);
+    img.onclick = () => { if (!projSel) p.id === projId ? $('#dProj').classList.remove('open') : openProject(p.id); };
+    card.onclick = () => {                       // selecting: a tap anywhere on the card ticks it
+      if (!projSel) return;
+      if (projSel.has(p.id)) projSel.delete(p.id); else projSel.add(p.id);
+      card.classList.toggle('picked', projSel.has(p.id)); syncProjHead();
+    };
+    const chk = document.createElement('div'); chk.className = 'chk'; chk.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    card.append(chk);
     const nm = document.createElement('div'); nm.className = 'pn'; nm.textContent = p.name;
     const meta = document.createElement('div'); meta.className = 'pm';
     meta.textContent = (p.id === projId ? 'Open now · ' : '') + p.w + '×' + p.h + ' · ' + p.n + (p.n === 1 ? ' layer' : ' layers') + ' · ' +
@@ -2910,8 +3022,38 @@ async function renderProjects() {
     card.append(img, nm, meta, acts); grid.append(card);
   }
 }
+// Selecting several projects (to delete them together): Select switches the cards to tick boxes.
+let projSel = null;                             // the ticked project ids while selecting, else null
+let projIds = [];                               // every project id on the screen, in order
+function setProjSelect(on) {
+  projSel = on ? new Set() : null;
+  $('#dProj').classList.toggle('sel', on);
+  syncProjHead(); renderProjects();
+}
+function syncProjHead() {
+  const on = !!projSel;
+  $('#pjNormal').style.display = on ? 'none' : ''; $('#pjSelBar').style.display = on ? '' : 'none';
+  if (!on) return;
+  const n = projSel.size;
+  $('#pjDelSel').textContent = n ? 'Delete ' + n : 'Delete'; $('#pjDelSel').disabled = !n;
+  $('#pjAll').textContent = n && n === projIds.length ? 'Select none' : 'Select all';
+}
+$('#pjSelect').onclick = () => setProjSelect(true);
+$('#pjSelDone').onclick = () => setProjSelect(false);
+$('#pjAll').onclick = () => {
+  projSel = new Set(projSel.size === projIds.length ? [] : projIds);
+  document.querySelectorAll('#projGrid .pc').forEach((c, i) => c.classList.toggle('picked', projSel.has(projIds[i])));
+  syncProjHead();
+};
+$('#pjDelSel').onclick = async () => {
+  const ids = [...projSel], n = ids.length;
+  if (!n || !confirm('Delete ' + (n === 1 ? 'this project' : n + ' projects') + '? This cannot be undone.')) return;
+  await deleteProjects(ids);
+  setProjSelect(false);
+};
 async function openProjects() {
   closePopups();
+  if (projSel) setProjSelect(false);
   if (stroke) endStroke();
   await saveNow();
   await renderProjects();
@@ -2940,9 +3082,12 @@ async function copyProject(id) {
 }
 async function deleteProject(id, name) {
   if (!confirm('Delete "' + name + '"? This cannot be undone.')) return;
-  await kvDel('proj:' + id);
-  const idx = await withIndex(idx => { const i = idx.findIndex(p => p.id === id); if (i >= 0) idx.splice(i, 1); return idx.slice(); });
-  if (id === projId) {                        // deleted the open one: go to the next, or a blank page
+  await deleteProjects([id]);
+}
+async function deleteProjects(ids) {
+  for (const id of ids) await kvDel('proj:' + id);
+  const idx = await withIndex(idx => { for (let i = idx.length - 1; i >= 0; i--) if (ids.includes(idx[i].id)) idx.splice(i, 1); return idx.slice(); });
+  if (ids.includes(projId)) {                 // the open one went too: go to the next, or a blank page
     projId = null;
     if (idx.length) { await openProject(idx[0].id); openModal('#dProj'); }
     else { const [w, h] = screenSize(); startBlank(w, h, '#ffffff'); buildLayers(); }
