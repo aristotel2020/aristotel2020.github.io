@@ -61,7 +61,7 @@
   #pBrush { left:50%; transform:translateX(-50%); width:min(660px, 96vw); }
   .pbcols { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
   @media (max-width:640px) { .pbcols { grid-template-columns:1fr; } }
-  #curve { display:block; width:100%; aspect-ratio:1; max-height:300px; border-radius:10px; background:var(--bg); touch-action:none; cursor:crosshair; }
+  #curve { display:block; width:100%; max-width:300px; aspect-ratio:1; margin:0 auto; border-radius:10px; background:var(--bg); touch-action:none; cursor:crosshair; }
   .hint { color:var(--dim); font-size:12px; margin-top:6px; }
   .row { display:flex; align-items:center; gap:10px; margin:10px 0; }
   .row label { width:110px; color:var(--dim); }
@@ -98,8 +98,12 @@
   .lrow.clip { margin-left:22px; position:relative; }
   .lrow.clip::before { content:''; position:absolute; left:-15px; top:10px; bottom:14px; width:2px; background:var(--acc); border-radius:1px; }
   .lrow.clip::after { content:''; position:absolute; left:-19px; bottom:9px; border:5px solid transparent; border-top:7px solid var(--acc); border-bottom:0; }
-  #lActs button.on { background:#2d4a6b; color:#fff; box-shadow:inset 0 -2px 0 var(--acc); }
-  #lActs button:disabled { opacity:.4; }
+  #lActs button.on, #lProps button.on { background:#2d4a6b; color:#fff; box-shadow:inset 0 -2px 0 var(--acc); }
+  #lActs button:disabled, #lProps button:disabled { opacity:.4; }
+  #lProps { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:2px 8px 6px; }
+  #lProps button { padding:9px 2px; border-radius:8px; background:var(--panel2); font-size:12px; }
+  .lk { flex:none; width:18px; height:18px; color:var(--dim); display:grid; place-items:center; }
+  .lk svg { width:16px; height:16px; }
   #lOpRow { padding:4px 12px; margin:0; }
   #lOpRow label { width:64px; }
   #lActs { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; padding:8px; border-top:1px solid var(--line); }
@@ -183,15 +187,15 @@
   <div class="grp" id="gTools">
     <button class="ib tool on" data-tool="brush" title="Brush (B)"><svg viewBox="0 0 24 24"><path d="M4 20.5c3.2 0 5-1.8 5-4.2a2.6 2.6 0 0 0-5.2 0c0 1.6.6 2.5.2 4.2z"/><path d="M8.4 14L19.6 2.8a1.5 1.5 0 0 1 2.1 2.1L10.5 16.1"/></svg></button>
     <button class="ib tool" data-tool="eraser" title="Eraser (E)"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M5.2 16.3l9.6-9.6a2 2 0 0 1 2.8 0l2.7 2.7a2 2 0 0 1 0 2.8L12.2 20H8.9l-3.7-3.7z"/><path d="M9.5 12l5.5 5.5"/></svg></button>
-    <button class="ib tool" data-tool="picker" title="Eyedropper (I, or hold a finger on the canvas)"><svg viewBox="0 0 24 24"><path d="M13.5 6.5l4 4"/><path d="M15.5 4.5a2.8 2.8 0 0 1 4 4l-2 2-4-4 2-2z"/><path d="M14.5 9.5L6 18l-2.5.5.5-2.5 8.5-8.5"/></svg></button>
-    <button class="ib tool" data-tool="select" title="Select (S) - tap again for options"><svg viewBox="0 0 24 24"><path d="M4 7V4h3M10 4h4M17 4h3v3M20 10v4M20 17v3h-3M14 20h-4M7 20H4v-3M4 14v-4"/></svg></button>
-    <button class="ib" id="bXf" title="Transform: move, scale, rotate (T)"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12"/><path d="M3 3h3v3H3zM18 3h3v3h-3zM3 18h3v3H3zM18 18h3v3h-3z"/></svg></button>
+    <button class="ib tool" data-tool="picker" title="Eyedropper (I)"><svg viewBox="0 0 24 24"><path d="M13.5 6.5l4 4"/><path d="M15.5 4.5a2.8 2.8 0 0 1 4 4l-2 2-4-4 2-2z"/><path d="M14.5 9.5L6 18l-2.5.5.5-2.5 8.5-8.5"/></svg></button>
+    <button class="ib tool" data-tool="select" title="Select (S)"><svg viewBox="0 0 24 24"><path d="M4 7V4h3M10 4h4M17 4h3v3M20 10v4M20 17v3h-3M14 20h-4M7 20H4v-3M4 14v-4"/></svg></button>
+    <button class="ib" id="bXf" title="Transform (T)"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12"/><path d="M3 3h3v3H3zM18 3h3v3h-3zM3 18h3v3H3zM18 18h3v3h-3z"/></svg></button>
     <button class="ib" id="bFx" title="Filters"><svg viewBox="0 0 24 24"><circle cx="9" cy="9.5" r="5.5"/><circle cx="15" cy="9.5" r="5.5"/><circle cx="12" cy="14.5" r="5.5"/></svg></button>
   </div>
   <div class="grp" id="topRight">
    <div class="grp" id="gView">
-    <button class="ib" id="bFlip" title="Mirror canvas (M)"><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M9 7L3 17h6V7z"/><path d="M15 7l6 10h-6V7z"/></svg></button>
-    <button class="ib" id="bLock" title="Lock view: no pan, zoom or rotate (K)"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path id="lockShackle" d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
+    <button class="ib" id="bFlip" title="Mirror view (M)"><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M9 7L3 17h6V7z"/><path d="M15 7l6 10h-6V7z"/></svg></button>
+    <button class="ib" id="bLock" title="Lock view (K)"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path id="lockShackle" d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
    </div>
     <button class="ib" id="bFit" title="Fit view (0)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <button class="ib" id="bLayers" title="Layers (L)"><svg viewBox="0 0 24 24"><path d="M12 3.5l9 5-9 5-9-5 9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg></button>
@@ -223,7 +227,7 @@
 <div class="pop" id="pBrush">
 <div class="pbcols"><div>
   <div class="seg" id="brushKind" style="margin-bottom:10px"><button data-k="brush">Round brush</button><button data-k="pencil">Pencil</button><button data-k="fill">Fill brush</button></div>
-  <canvas id="sample" title="Test stroke with the current settings: light → full → light pressure"></canvas>
+  <canvas id="sample"></canvas>
   <div class="hint" id="sampleNote" style="margin:4px 0 10px"></div>
   <h3 id="pbTitle">Brush</h3>
   <div id="pencilRows">
@@ -271,8 +275,8 @@
   <div id="fxHead"><b>Transform</b><span id="xfWhat"></span><span id="xfRead"></span></div>
   <div class="seg" id="xfMode" style="margin:8px 0"><button data-m="pixels">Pixels</button><button data-m="selection">Selection outline</button></div>
   <div class="xfBtns">
-    <button id="xfFlipH" title="Flip horizontally">Flip ↔</button><button id="xfFlipV" title="Flip vertically">Flip ↕</button>
-    <button id="xfRot90" title="Rotate 90°">Rotate 90°</button><button id="xfUniform" title="Corner handles keep the proportions">Uniform</button>
+    <button id="xfFlipH">Flip ↔</button><button id="xfFlipV">Flip ↕</button>
+    <button id="xfRot90">Rotate 90°</button><button id="xfUniform">Keep ratio</button>
     <button id="xfReset">Reset</button>
   </div>
   <div class="btns" style="margin-top:8px"><button class="btn" id="xfCancel">Cancel</button><button class="btn pri" id="xfApply">Apply</button></div>
@@ -304,9 +308,13 @@
   <div id="lHead"><h3>Layers</h3><button class="ib" id="lAdd" title="New layer"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
   <div id="lList"></div>
   <div class="row" id="lOpRow"><label>Opacity</label><input type="range" id="lOpacity" min="0" max="100"><output id="oLOp"></output></div>
+  <div id="lProps">
+    <button id="lClip">Clip to layer ↓</button>
+    <button id="lAlpha">Alpha lock</button>
+  </div>
   <div id="lActs">
     <button id="lUp">Up</button><button id="lDown">Down</button><button id="lDup">Duplicate</button><button id="lMerge">Merge ↓</button>
-    <button id="lRename">Rename</button><button id="lClear">Clear</button><button id="lClip" title="Clip to layer below: this layer only shows where the layer under it has paint">Clip ↓</button><button id="lDel">Delete</button>
+    <button id="lRename">Rename</button><button id="lClear">Clear</button><button id="lDel" style="grid-column:span 2">Delete</button>
   </div>
 </div>
 
@@ -339,6 +347,7 @@
     <li>The <b>mirror</b> button flips the view (not the picture). The <b>lock</b> button freezes pan, zoom and rotation.</li>
     <li>Your palm is ignored while the pen is near the screen.</li>
     <li><b>Pencil</b>: tap the brush button again and pick Pencil. It has paper grain. Turn on Pressure → opacity to press lightly for a grainy line and harder to fill it in; with it off, the line is even and Density sets how grainy it is.</li>
+    <li><b>Alpha lock</b> (layers panel, or /): you can only paint over what is already on the layer; transparent areas stay transparent and edges keep their softness. Great for shading inside a shape. The eraser does nothing on a locked layer.</li>
     <li><b>Fill brush</b> (brush settings, or F): colours like a paint bucket, but only inside the brush circle: from the middle of the brush out to the nearest line, never past it. Drag it around inside your line art. It reads the lines from all layers, or from the other layers only. Tolerance sets how different a colour must be to count as a line; Grow tucks the colour under the lines' soft edges.</li>
     <li><b>Brush settings</b>: tap the active brush or eraser button again. A test stroke at the top shows what the brush will paint.</li>
     <li><b>Filters</b> (three-circles button): Gaussian blur and Noise, with a live preview; Apply or Cancel. With a selection, only the selected part of the layer changes. Noise only adds grain where something is painted; "New pattern" rolls a different grain.</li>
@@ -347,7 +356,7 @@
     <li><b>Clip ↓</b> (layers panel): the layer only shows where the layer under it has paint, like a mask; you can still paint anywhere on it and turn Clip off again to see everything. Several clipped layers in a row all clip to the first unclipped layer below them. Hiding that layer or lowering its opacity applies to its clipped layers too. <b>Merge ↓</b> on a clipped layer bakes it into the layer below for good (Undo still brings it back).</li>
     <li>Tapping the canvas closes any open panel without painting.</li>
     <li>While you draw, bars and sliders the pen comes near fade away so you can paint under them; they come back when you lift the pen (switch it off in the menu: Hide UI near the pen).</li>
-    <li>Keyboard: B brush, P pencil, F fill brush, E eraser, I eyedropper, S select, M mirror, K lock view, Ctrl+D deselect, Ctrl+Alt+G clip layer, [ ] size, Ctrl+Z / Ctrl+Y, 0 fit, L layers, mouse wheel zoom, Space+drag or middle drag to pan.</li>
+    <li>Keyboard: B brush, P pencil, F fill brush, E eraser, I eyedropper, S select, M mirror, K lock view, Ctrl+D deselect, Ctrl+Alt+G clip layer, / alpha lock, [ ] size, Ctrl+Z / Ctrl+Y, 0 fit, L layers, mouse wheel zoom, Space+drag or middle drag to pan.</li>
     <li>Your painting is saved automatically on this device.</li>
   </ul>
   <div class="btns"><button class="btn pri" data-close>OK</button></div>
@@ -451,7 +460,7 @@ function setFlip() {
   V.f = -V.f; V.r = -V.r;
   placeAnchor(a.x, a.y, cx, cy);
   $('#bFlip').classList.toggle('on', V.f < 0);
-  toast(V.f < 0 ? 'View mirrored' : 'View normal', 900); needRender = true;
+  needRender = true;
 }
 function setLock(v) {
   prefs.lockView = v; $('#bLock').classList.toggle('on', v);
@@ -492,7 +501,7 @@ function newDoc(w, h, bg) {
 function makeLayer(name) {
   const canvas = makeCanvas(0, 0);
   const L = { id: ++layerSeq, name: name || 'Layer ' + layerSeq, canvas, ctx: canvas.getContext('2d'), ox: 0, oy: 0, bb: null, exact: true,
-              visible: true, opacity: 1, clip: false, ver: 0, pv: 0, saveDirty: true, blob: undefined };
+              visible: true, opacity: 1, clip: false, alock: false, ver: 0, pv: 0, saveDirty: true, blob: undefined };
   // ver: bumped when its pixels change other than by a stroke; pv: bumped by every stroke
   const k = 60 / Math.max(doc.w, doc.h);
   L.thumb = makeCanvas(Math.max(1, Math.round(doc.w * k)), Math.max(1, Math.round(doc.h * k)));
@@ -1206,6 +1215,7 @@ function strokeInput(e) {
 function beginStroke(e, t) {
   const L = activeLayer();
   if (!L.visible) { toast('This layer is hidden'); return false; }
+  if (t === 'eraser' && L.alock) { toast('Alpha lock is on: the eraser can\'t change this layer (turn it off in Layers)', 2200); return false; }
   fullLayer(L);
   const pencil = t === 'brush' && brushKind === 'pencil', fillB = t === 'brush' && brushKind === 'fill';
   const ts = pencil ? tools.pencil : fillB ? tools.fill : tools[t];
@@ -1258,7 +1268,7 @@ function flushStroke() {
   c.clearRect(r.x, r.y, r.w, r.h);
   c.drawImage(snap, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
   c.globalAlpha = st.ts.opacity;
-  c.globalCompositeOperation = st.t === 'eraser' ? 'destination-out' : 'source-over';
+  c.globalCompositeOperation = st.t === 'eraser' ? 'destination-out' : st.L.alock ? 'source-atop' : 'source-over';
   c.drawImage(src, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
   c.restore();
   if (st.id >= 0) markDamage(r); else needRender = true;   // (id -1: the brush settings test stroke)
@@ -1284,7 +1294,7 @@ function endStroke() {
   if (!r) return;
   const L = st.L, before = crop(snap, r.x, r.y, r.w, r.h), after = crop(L.canvas, r.x, r.y, r.w, r.h);
   pushUndo({ px: r.w * r.h * 2, undo() { putPixels(L, before, r.x, r.y); }, redo() { putPixels(L, after, r.x, r.y); } });
-  if (st.t === 'eraser') L.exact = false; else growBB(L, r);
+  if (st.t === 'eraser') L.exact = false; else if (!L.alock) growBB(L, r);   // (alpha lock: no new paint area)
   L.pv++; L.saveDirty = true; updateThumb(L); scheduleSave();
   strokeDoneForFill(st, r);
 }
@@ -1517,7 +1527,9 @@ function fillSel() {
   tctx.save(); tctx.clearRect(0, 0, doc.w, doc.h); tctx.fillStyle = colorHex(); tctx.fillRect(0, 0, doc.w, doc.h);
   tctx.globalCompositeOperation = 'destination-in'; tctx.drawImage(sel.c, 0, 0); tctx.restore();
   addRecent(colorHex());
-  editLayer(c => { c.save(); c.globalAlpha = tools[brushKind].opacity; c.drawImage(tmp, 0, 0); c.restore(); }, selBounds() || docRect());
+  const lock = activeLayer().alock;
+  editLayer(c => { c.save(); c.globalAlpha = tools[brushKind].opacity; if (lock) c.globalCompositeOperation = 'source-atop'; c.drawImage(tmp, 0, 0); c.restore(); },
+            lock ? null : selBounds() || docRect());
 }
 function tracePoly(c, P, close) { c.beginPath(); P.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); if (close) c.closePath(); }
 function drawSelectionOutline(c) {            // called with the doc transform active
@@ -1593,9 +1605,12 @@ function renderBlur(fx) {                       // GPU blur, mixed in through th
       tctx.globalCompositeOperation = 'copy'; tctx.drawImage(blurred, 0, 0);
       tctx.globalCompositeOperation = 'destination-in'; tctx.drawImage(sel.c, 0, 0);
       tctx.restore();
-      c.globalCompositeOperation = 'destination-out'; c.drawImage(sel.c, 0, 0);
-      c.globalCompositeOperation = 'lighter'; c.drawImage(tmp, 0, 0);
-    } else c.drawImage(blurred, 0, 0);
+      if (L.alock) { c.globalCompositeOperation = 'source-atop'; c.drawImage(tmp, 0, 0); }   // colours blur, the shape stays
+      else {
+        c.globalCompositeOperation = 'destination-out'; c.drawImage(sel.c, 0, 0);
+        c.globalCompositeOperation = 'lighter'; c.drawImage(tmp, 0, 0);
+      }
+    } else { if (L.alock) c.globalCompositeOperation = 'source-atop'; c.drawImage(blurred, 0, 0); }
   }
   c.restore();
 }
@@ -1721,7 +1736,7 @@ function fxApply() {
   if (FILTERS[kind].isNoop(v)) return;
   const after = crop(L.canvas, 0, 0, doc.w, doc.h);
   pushUndo({ px: doc.w * doc.h * 2, undo() { putPixels(L, orig, 0, 0); }, redo() { putPixels(L, after, 0, 0); } });
-  const g = FILTERS[kind].grow ? FILTERS[kind].grow(v) : 0;   // blur spreads paint a little past its old box
+  const g = FILTERS[kind].grow && !L.alock ? FILTERS[kind].grow(v) : 0;   // blur spreads paint a little past its old box
   if (L.bb) growBB(L, { x: L.bb.x - g, y: L.bb.y - g, w: L.bb.w + 2 * g, h: L.bb.h + 2 * g }); else L.exact = false;
   L.saveDirty = true; updateThumb(L); changed();
 }
@@ -2291,6 +2306,7 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); selectAll(); return; }
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === 'i') { e.preventDefault(); invertSel(); return; }
   if ((e.ctrlKey || e.metaKey) && e.altKey && k === 'g') { e.preventDefault(); toggleClip(); return; }
+  if (k === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); toggleAlphaLock(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === ' ') { spaceHeld = true; e.preventDefault(); }
   else if (k === 'b') { setBrushKind('brush'); setTool('brush'); }
@@ -2327,7 +2343,7 @@ function setBrushKind(k) {
   brushKind = k;
   if (paintTool !== 'eraser') paintTool = k;
   const b = document.querySelector('.tool[data-tool="brush"]');
-  b.innerHTML = BRUSH_ICONS[k]; b.title = (k === 'pencil' ? 'Pencil (P)' : k === 'fill' ? 'Fill brush (F)' : 'Brush (B)') + ' - tap again for settings';
+  b.innerHTML = BRUSH_ICONS[k]; b.title = k === 'pencil' ? 'Pencil (P)' : k === 'fill' ? 'Fill brush (F)' : 'Brush (B)';
   spriteKey = '';
   if (k !== 'fill') dropFillRef(); else fillRefSoon();
   syncSliders(); syncBrushPanel(); savePrefs(); needRender = true;
@@ -2385,19 +2401,25 @@ const CURVE_PRESETS = {
 };
 const CPAD = 14;                                 // px around the plot so end points can be grabbed
 let curveDrag = null, curveSize = 0;
+// The plot is mapped with the canvas's real width and height (the CSS keeps it square, but if a layout ever
+// stretches it the points still sit exactly under the finger), and the bitmap matches its on-screen size.
 function curveGeom() {
-  const w = curveEl.clientWidth, d = window.devicePixelRatio || 1;
-  if (w && curveSize !== w * d) { curveSize = w * d; curveEl.width = curveEl.height = Math.round(w * d); }
-  const S = w - CPAD * 2;
-  return { w, d, S, X: x => CPAD + x * S, Y: y => CPAD + (1 - y) * S };
+  const w = curveEl.clientWidth, h = curveEl.clientHeight, d = window.devicePixelRatio || 1;
+  const key = w + 'x' + h + '@' + d;
+  if (w && h && curveSize !== key) { curveSize = key; curveEl.width = Math.round(w * d); curveEl.height = Math.round(h * d); }
+  const SX = w - CPAD * 2, SY = h - CPAD * 2;
+  return { w, h, d, SX, SY, X: x => CPAD + x * SX, Y: y => CPAD + (1 - y) * SY };
 }
 function drawCurve() {
-  const { w, d, S, X, Y } = curveGeom();
-  if (!w) return;
+  const { w, h, d, SX, SY, X, Y } = curveGeom();
+  if (!w || !h) return;
   const c = cvx;
-  c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, w, w);
+  c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, w, h);
   c.strokeStyle = '#34363d'; c.lineWidth = 1;
-  for (let i = 0; i <= 4; i++) { const v = CPAD + i * S / 4; c.beginPath(); c.moveTo(CPAD, v); c.lineTo(CPAD + S, v); c.moveTo(v, CPAD); c.lineTo(v, CPAD + S); c.stroke(); }
+  for (let i = 0; i <= 4; i++) {
+    const vx = CPAD + i * SX / 4, vy = CPAD + i * SY / 4;
+    c.beginPath(); c.moveTo(CPAD, vy); c.lineTo(CPAD + SX, vy); c.moveTo(vx, CPAD); c.lineTo(vx, CPAD + SY); c.stroke();
+  }
   c.setLineDash([4, 4]); c.strokeStyle = '#555963'; c.beginPath(); c.moveTo(X(0), Y(0)); c.lineTo(X(1), Y(1)); c.stroke(); c.setLineDash([]);
   if (!curveLUT) bakeCurve();
   c.strokeStyle = '#4fa3ff'; c.lineWidth = 2.5; c.beginPath();
@@ -2416,19 +2438,19 @@ function drawCurve() {
     c.beginPath(); c.arc(x, y, 5.5, 0, TAU); c.fill(); c.stroke();
     c.font = '11px system-ui'; c.fillText('last stroke: ' + Math.round(p * 100) + '%', CPAD + 4, CPAD + 12);
   }
-  c.fillStyle = '#9a9ea8'; c.font = '11px system-ui'; c.fillText('pen pressure →', w - CPAD - 84, w - 2);
+  c.fillStyle = '#9a9ea8'; c.font = '11px system-ui'; c.fillText('pen pressure →', w - CPAD - 84, h - 2);
 }
 function curveChanged() { bakeCurve(); drawCurve(); queueSample(); clearTimeout(prefsT); prefsT = setTimeout(savePrefs, 400); }
 function curvePos(e) {
-  const r = curveEl.getBoundingClientRect(), S = r.width - CPAD * 2;
-  const rx = (e.clientX - r.left - CPAD) / S, ry = 1 - (e.clientY - r.top - CPAD) / S;
-  return { rx, ry, x: clamp(rx, 0, 1), y: clamp(ry, 0, 1), S };
+  const r = curveEl.getBoundingClientRect(), SX = r.width - CPAD * 2, SY = r.height - CPAD * 2;
+  const rx = (e.clientX - r.left - CPAD) / SX, ry = 1 - (e.clientY - r.top - CPAD) / SY;
+  return { rx, ry, x: clamp(rx, 0, 1), y: clamp(ry, 0, 1), SX, SY };
 }
 curveEl.addEventListener('pointerdown', e => {
   e.preventDefault(); capture(curveEl, e);
   const P = prefs.curve, q = curvePos(e);
-  let best = -1, bd = 22 / q.S;                  // grab radius ≈ 22 px
-  P.forEach((p, i) => { const dd = Math.hypot(p[0] - q.x, p[1] - q.y); if (dd < bd) { bd = dd; best = i; } });
+  let best = -1, bd = 22;                         // grab radius 22 px, measured on screen
+  P.forEach((p, i) => { const dd = Math.hypot((p[0] - q.rx) * q.SX, (p[1] - q.ry) * q.SY); if (dd < bd) { bd = dd; best = i; } });
   if (best < 0) {
     if (P.length >= 10 || q.x <= 0.01 || q.x >= 0.99) return;
     best = P.findIndex(p => p[0] > q.x);
@@ -2482,7 +2504,7 @@ $('#bUndo').onclick = undo;
 $('#bRedo').onclick = redo;
 $('#bFit').onclick = fitView;
 $('#bFlip').onclick = setFlip;
-$('#bLock').onclick = () => { setLock(!prefs.lockView); toast(prefs.lockView ? 'View locked' : 'View unlocked', 900); };
+$('#bLock').onclick = () => setLock(!prefs.lockView);
 
 // ---------------------------------------------------------------- color picker
 const sv = $('#sv'), svx = sv.getContext('2d'), hue = $('#hue'), hx = hue.getContext('2d');
@@ -2507,7 +2529,7 @@ function syncColorUI() {
   $('#curSw').style.background = hex;
   if (document.activeElement !== $('#hex')) $('#hex').value = hex;
   const rc = $('#recent'); rc.innerHTML = '';
-  for (const c of recent) { const b = document.createElement('button'); b.style.background = c; b.onclick = () => setColor(rgb2hsv(...hexRgb(c))); rc.append(b); }
+  for (const c of recent) { const b = document.createElement('button'); b.style.background = c; b.title = c; b.onclick = () => setColor(rgb2hsv(...hexRgb(c))); rc.append(b); }
 }
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 let prefsT = 0;
@@ -2533,6 +2555,7 @@ $('#hex').addEventListener('input', e => {
 
 // ---------------------------------------------------------------- layers panel
 const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const LOCK_ICON = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3 3.8M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/></svg>';
 function toggleLayers() {
   const was = $('#pLayers').classList.contains('open');
@@ -2545,28 +2568,38 @@ function buildLayers() {
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const L = doc.layers[i], row = document.createElement('div');
     row.className = 'lrow' + (i === doc.active ? ' on' : '') + (isClipped(i) ? ' clip' : '');
-    if (isClipped(i)) row.title = 'Clipped to ' + doc.layers[unitAt(i)[0]].name;
     const nm = document.createElement('div'); nm.className = 'lname'; nm.textContent = L.name;
-    const eye = document.createElement('button'); eye.className = 'eye' + (L.visible ? '' : ' off'); eye.innerHTML = L.visible ? EYE : EYE_OFF;
+    const eye = document.createElement('button'); eye.className = 'eye' + (L.visible ? '' : ' off'); eye.innerHTML = L.visible ? EYE : EYE_OFF; eye.title = L.visible ? 'Hide layer' : 'Show layer';
     eye.onclick = ev => { ev.stopPropagation(); L.visible = !L.visible; buildLayers(); needRender = true; scheduleSave(); };
     // (needRender: the layer caches are rebuilt around the new active layer now, not on the first dab)
     row.onclick = () => { if (doc.active !== i) { doc.active = i; buildLayers(); needRender = true; scheduleSave(); } };
     nm.ondblclick = renameLayer;
-    row.append(L.tw, nm, eye); list.append(row);
+    row.append(L.tw, nm);
+    if (L.alock) { const lk = document.createElement('span'); lk.className = 'lk'; lk.title = 'Alpha lock'; lk.innerHTML = LOCK_ICON; row.append(lk); }
+    row.append(eye); list.append(row);
   }
   const L = activeLayer();
   $('#lOpacity').value = Math.round(L.opacity * 100); $('#oLOp').textContent = Math.round(L.opacity * 100) + '%';
   $('#lClip').classList.toggle('on', isClipped(doc.active)); $('#lClip').disabled = doc.active === 0;
+  $('#lAlpha').classList.toggle('on', !!L.alock);
 }
 function toggleClip() {                    // Clip ↓: clip the active layer to the layer(s) below, or stop clipping
   const i = doc.active, L = activeLayer();
   if (i === 0) return toast('The bottom layer has nothing below to clip to');
   const v = !L.clip;
   L.clip = v; changed();
-  toast(v ? 'Clipped to ' + doc.layers[unitAt(i)[0]].name : 'Not clipped', 1100);
   pushUndo({ undo() { L.clip = !v; }, redo() { L.clip = v; } });
 }
 $('#lClip').onclick = toggleClip;
+// Alpha lock: strokes, the fill brush, Fill and blur only change pixels that already have paint, and every
+// pixel keeps exactly the transparency it had (paint goes on with 'source-atop'). The eraser would change
+// transparency, so it does nothing on a locked layer. Transform, Clear and Delete still work.
+function toggleAlphaLock() {
+  const L = activeLayer(), v = !L.alock;
+  L.alock = v; buildLayers(); scheduleSave();
+  pushUndo({ undo() { L.alock = !v; }, redo() { L.alock = v; } });
+}
+$('#lAlpha').onclick = toggleAlphaLock;
 $('#lOpacity').oninput = e => { const L = activeLayer(); L.opacity = e.target.value / 100; $('#oLOp').textContent = e.target.value + '%'; needRender = true; scheduleSave(); };
 function addLayerUndoable(L, idx) {
   const prev = doc.active;
@@ -2582,7 +2615,7 @@ $('#lDup').onclick = () => {
   const S = activeLayer(), L = makeLayer(S.name + ' copy');
   if (S.canvas.width) setLayerCanvas(L, layerCrop(S, layerRect(S)), S.ox, S.oy);
   L.bb = S.bb && { ...S.bb }; L.exact = S.exact;
-  L.opacity = S.opacity; L.visible = S.visible; L.clip = S.clip; updateThumb(L);
+  L.opacity = S.opacity; L.visible = S.visible; L.clip = S.clip; L.alock = S.alock; updateThumb(L);
   addLayerUndoable(L, doc.active + 1);
 };
 $('#lDel').onclick = () => {
@@ -2705,11 +2738,11 @@ $('#mShare').onclick = async () => {
   } else toast('Sharing is not supported here — use Save PNG');
 };
 function syncRot() { $('#mRotV').textContent = prefs.rotate ? 'on' : 'off'; }
-$('#mRot').onclick = () => { prefs.rotate = !prefs.rotate; syncRot(); savePrefs(); toast(prefs.rotate ? 'Two-finger rotation on' : 'Rotation locked: pinch only pans and zooms'); };
+$('#mRot').onclick = () => { prefs.rotate = !prefs.rotate; syncRot(); savePrefs(); };
 function syncAutoHide() { $('#mAutoHideV').textContent = prefs.autoHide ? 'on' : 'off'; }
-$('#mAutoHide').onclick = () => { prefs.autoHide = !prefs.autoHide; if (!prefs.autoHide) uiFadeReset(); syncAutoHide(); savePrefs(); toast(prefs.autoHide ? 'Bars and sliders hide while the pen draws near them' : 'UI always stays visible'); };
+$('#mAutoHide').onclick = () => { prefs.autoHide = !prefs.autoHide; if (!prefs.autoHide) uiFadeReset(); syncAutoHide(); savePrefs(); };
 function syncFinger() { $('#mFingerV').textContent = prefs.fingerDraw ? 'on' : 'off'; }
-$('#mFinger').onclick = () => { prefs.fingerDraw = !prefs.fingerDraw; syncFinger(); savePrefs(); toast(prefs.fingerDraw ? 'One finger draws' : 'One finger pans / holds to pick color'); };
+$('#mFinger').onclick = () => { prefs.fingerDraw = !prefs.fingerDraw; syncFinger(); savePrefs(); };
 $('#mFull').onclick = () => { closePopups(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); };
 $('#mHelp').onclick = () => openModal('#dHelp');
 
@@ -2817,7 +2850,7 @@ async function doSave() {
   }
   const updated = Date.now(), thumb = await projThumb();
   await kv('readwrite', 'proj:' + id, { v: 3, id, name: projName, w: doc.w, h: doc.h, bg: doc.bg, active: doc.active, updated,
-    layers: doc.layers.map(L => ({ name: L.name, visible: L.visible, opacity: L.opacity, clip: !!L.clip, x: L.bx | 0, y: L.by | 0, blob: L.blob })) });
+    layers: doc.layers.map(L => ({ name: L.name, visible: L.visible, opacity: L.opacity, clip: !!L.clip, alock: !!L.alock, x: L.bx | 0, y: L.by | 0, blob: L.blob })) });
   await withIndex(idx => {
     const e = { id, name: projName, updated, w: doc.w, h: doc.h, n: doc.layers.length, thumb };
     const i = idx.findIndex(p => p.id === id);
@@ -2828,7 +2861,7 @@ async function doSave() {
 async function loadRecord(d) {
   newDoc(d.w, d.h, d.bg);
   for (const l of d.layers) {
-    const L = makeLayer(l.name); L.visible = l.visible; L.opacity = l.opacity; L.clip = !!l.clip;
+    const L = makeLayer(l.name); L.visible = l.visible; L.opacity = l.opacity; L.clip = !!l.clip; L.alock = !!l.alock;
     // Older saves have full-size layer PNGs (no x / y); newer ones just the painted box and where it goes.
     if (l.blob) {
       const bmp = await createImageBitmap(l.blob), c = makeCanvas(bmp.width, bmp.height), x = l.x | 0, y = l.y | 0;
@@ -2921,7 +2954,7 @@ async function deleteProject(id, name) {
 const MAGIC = 'TPAINT01';
 function packProject(rec) {
   const meta = { app: 'Tablet Painter', name: rec.name, w: rec.w, h: rec.h, bg: rec.bg, active: rec.active,
-    layers: rec.layers.map(l => ({ name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, x: l.x | 0, y: l.y | 0, size: l.blob ? l.blob.size : 0 })) };
+    layers: rec.layers.map(l => ({ name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, alock: !!l.alock, x: l.x | 0, y: l.y | 0, size: l.blob ? l.blob.size : 0 })) };
   const json = new TextEncoder().encode(JSON.stringify(meta)), head = new Uint8Array(12);
   head.set(new TextEncoder().encode(MAGIC)); new DataView(head.buffer).setUint32(8, json.length, true);
   return new Blob([head, json, ...rec.layers.map(l => l.blob).filter(Boolean)], { type: 'application/octet-stream' });
@@ -2934,7 +2967,7 @@ async function unpackProject(file) {
   let off = 12 + n;
   const layers = meta.layers.map(l => {
     const blob = l.size ? new Blob([buf.slice(off, off + l.size)], { type: 'image/png' }) : null; off += l.size;
-    return { name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, x: l.x | 0, y: l.y | 0, blob };
+    return { name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, alock: !!l.alock, x: l.x | 0, y: l.y | 0, blob };
   });
   return { name: meta.name || 'Imported', w: meta.w, h: meta.h, bg: meta.bg || '#ffffff', active: meta.active | 0, layers };
 }
