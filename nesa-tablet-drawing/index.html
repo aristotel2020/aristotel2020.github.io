@@ -159,6 +159,9 @@
   #lTools { display:flex; justify-content:space-between; padding:2px 6px; border-top:1px solid var(--line); flex:none; }
   #lProps { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px 8px 8px; flex:none; }
   #lProps button { padding:9px 2px; border-radius:8px; background:var(--panel2); font-size:12px; }
+  #lBlendRow { grid-column:span 2; margin:0 0 2px; gap:8px; }
+  #lBlendRow label { width:auto; font-size:12px; }
+  #lBlend { flex:1; min-width:0; padding:8px; border-radius:8px; background:var(--panel2); color:var(--text); border:1px solid var(--line); font:inherit; font-size:13px; }
   #lProps button.on { background:#2d4a6b; color:#fff; box-shadow:inset 0 -2px 0 var(--acc); }
   #lProps button:disabled { opacity:.4; }
   .ab { flex:none; font-size:12px; font-weight:700; color:var(--acc); padding:0 2px; }
@@ -365,6 +368,7 @@
       <button class="ib" id="lClear" title="Clear layer"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 3"/><path d="M9 9l6 6M15 9l-6 6"/></svg></button>
     </div>
     <div id="lProps">
+      <div class="row" id="lBlendRow"><label>Blend</label><select id="lBlend"></select></div>
       <button id="lClip">Clip to layer ↓</button>
       <button id="lAlpha">Alpha lock</button>
     </div>
@@ -462,6 +466,7 @@
     <li><b>Layout</b>: tools on the left, with size and opacity beside them; colour, rotation, zoom, flip and view lock along the bottom; the current tool's settings and the layers on the right. The panel button (top right) folds the right column away; on small screens it slides in over the canvas, and tapping the active tool again opens it. Tap a section title (the tool's name, Layers) to fold that section.</li>
     <li><b>Brush settings</b>: in the right column. Each tool has its own Smoothing (the eraser has none by default). Pen pressure switches every pressure effect off or on at once. Cursor: the brush circle, or a small arrow.</li>
     <li><b>Paint bucket</b> (G): tap an area to fill all of it with the current colour, up to lines and colour changes. Tolerance and Grow work as for the fill brush.</li>
+    <li><b>Blend</b> (layers panel): how the layer mixes with what is under it: Multiply darkens (shadows), Screen and Add lighten (glows), Overlay and Soft light add contrast, Colour / Hue recolour… On a clipped layer it mixes only within its clipping group.</li>
     <li><b>Layers</b>: tap a row to work on it; its opacity slider appears in the row. The padlock locks a layer so nothing can change it; the eye hides it.</li>
     <li><b>Filters</b> (three-circles button): Gaussian blur and Noise, with a live preview; Apply or Cancel. With a selection, only the selected part of the layer changes. Noise only adds grain where something is painted; "New pattern" rolls a different grain.</li>
     <li><b>Transform</b> (box-with-corners button, or T): moves, scales and rotates the selected part of the layer, or the whole layer with no selection. Drag inside the box to move, corners to scale, edge dots to stretch, the round knob to rotate (snaps at 45°). Two fingers still pan and zoom the view. "Selection outline" moves just the selection, not the pixels.</li>
@@ -684,7 +689,7 @@ function newDoc(w, h, bg) {
 function makeLayer(name) {
   const canvas = makeCanvas(0, 0);
   const L = { id: ++layerSeq, name: name || 'Layer ' + layerSeq, canvas, ctx: canvas.getContext('2d'), ox: 0, oy: 0, bb: null, exact: true,
-              visible: true, opacity: 1, clip: false, alock: false, lock: false, ver: 0, pv: 0, saveDirty: true, blob: undefined };
+              visible: true, opacity: 1, blend: 'normal', clip: false, alock: false, lock: false, ver: 0, pv: 0, saveDirty: true, blob: undefined };
   // ver: bumped when its pixels change other than by a stroke; pv: bumped by every stroke
   const k = 60 / Math.max(doc.w, doc.h);
   L.thumb = makeCanvas(Math.max(1, Math.round(doc.w * k)), Math.max(1, Math.round(doc.h * k)));
@@ -1116,7 +1121,7 @@ function fillRefKey(mode) {
   let s = mode + '|' + doc.w + 'x' + doc.h + '|' + doc.bg + '|' + compGen + '|' + doc.active + '|';
   for (const L of doc.layers) {
     if (L === act && mode === 'other') { s += 'A,'; continue; }
-    s += L.id + '.' + L.ver + '.' + (L === act ? '' : L.pv) + (L.visible ? '' : 'h') + (L.clip ? 'c' : '') + L.opacity + ',';
+    s += L.id + '.' + L.ver + '.' + (L === act ? '' : L.pv) + (L.visible ? '' : 'h') + (L.clip ? 'c' : '') + L.opacity + (L.blend || '') + ',';
   }
   return s;
 }
@@ -2256,6 +2261,24 @@ function unitAt(i) {                             // [first, last] index of the u
   return [a, b];
 }
 const isClipped = i => i > 0 && doc.layers[i].clip;
+// Blend modes: how a layer mixes with what is under it (the paper and the layers below). A base layer's
+// mode applies to its whole clipping group; a clipped layer's mode applies inside its group, so a Multiply
+// shading layer clipped to a colour layer darkens just that colour. These are canvas blend operations.
+const BLENDS = [['normal', 'Normal'], ['multiply', 'Multiply'], ['screen', 'Screen'], ['overlay', 'Overlay'], ['darken', 'Darken'],
+  ['lighten', 'Lighten'], ['lighter', 'Add'], ['color-dodge', 'Colour dodge'], ['color-burn', 'Colour burn'], ['hard-light', 'Hard light'],
+  ['soft-light', 'Soft light'], ['difference', 'Difference'], ['exclusion', 'Exclusion'], ['hue', 'Hue'], ['saturation', 'Saturation'],
+  ['color', 'Colour'], ['luminosity', 'Luminosity']];
+const blendOp = L => L.blend && L.blend !== 'normal' ? L.blend : 'source-over';
+const blendName = L => (BLENDS.find(b => b[0] === L.blend) || BLENDS[0])[1];
+// A scratch canvas the size of ctx x, with x's transform (for a clipped layer that has a blend mode).
+const blendScr = new Map();
+function scratchLike(x) {
+  const w = x.canvas.width, h = x.canvas.height, key = w + 'x' + h;
+  let t = blendScr.get(key);
+  if (!t) { if (blendScr.size > 2) { for (const v of blendScr.values()) v.canvas.width = 0; blendScr.clear(); } t = makeCanvas(w, h).getContext('2d'); blendScr.set(key, t); }
+  t.setTransform(x.getTransform()); t.imageSmoothingEnabled = x.imageSmoothingEnabled; t.imageSmoothingQuality = x.imageSmoothingQuality;
+  return t;
+}
 const shows = L => L.visible && L.opacity > 0;
 function unitMembers(a, b) {                     // the clipped layers of unit a..b that show
   const m = [];
@@ -2272,10 +2295,21 @@ function drawLayerPx(c, L, r) {
 function composeUnit(g, a, members, r) {         // a base and its clipped layers into g (only rect r, if given)
   g.save();
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-  if (r) g.clearRect(r.x, r.y, r.w, r.h); else g.clearRect(0, 0, doc.w, doc.h);
+  if (r) { g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip(); g.clearRect(r.x, r.y, r.w, r.h); }
+  else { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, g.canvas.width, g.canvas.height); g.restore(); }
   drawLayerPx(g, doc.layers[a], r);
-  g.globalCompositeOperation = 'source-atop';
-  for (const L of members) { g.globalAlpha = L.opacity; drawLayerPx(g, L, r); }
+  for (const L of members) {
+    if (blendOp(L) === 'source-over') { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = L.opacity; drawLayerPx(g, L, r); continue; }
+    // a clipped layer with a blend mode: its pixels cut to where the group has paint, then blended in
+    const t = scratchLike(g);
+    t.save(); t.globalCompositeOperation = 'source-over'; t.globalAlpha = 1;
+    if (r) { t.beginPath(); t.rect(r.x, r.y, r.w, r.h); t.clip(); t.clearRect(r.x, r.y, r.w, r.h); }
+    else { t.save(); t.setTransform(1, 0, 0, 1, 0, 0); t.clearRect(0, 0, t.canvas.width, t.canvas.height); t.restore(); }
+    drawLayerPx(t, L, r);
+    t.globalCompositeOperation = 'destination-in'; t.setTransform(1, 0, 0, 1, 0, 0); t.drawImage(g.canvas, 0, 0);
+    t.restore();
+    g.save(); g.globalCompositeOperation = blendOp(L); g.globalAlpha = L.opacity; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(t.canvas, 0, 0); g.restore();
+  }
   g.restore();
 }
 // Unit a..b onto c. getG() hands out a scratch context the size of c, with the same transform, for
@@ -2284,10 +2318,10 @@ function drawUnit(c, a, b, getG, r) {
   const base = doc.layers[a];
   if (!shows(base)) return;                      // a hidden base hides its clipped layers too
   const m = unitMembers(a, b), g = m.length && getG ? getG() : null;
-  c.globalAlpha = base.opacity;
+  c.globalAlpha = base.opacity; c.globalCompositeOperation = blendOp(base);
   if (!g) drawLayerPx(c, base, r);
   else { composeUnit(g, a, m, r); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(g.canvas, 0, 0); c.restore(); }
-  c.globalAlpha = 1;
+  c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
 }
 function drawRange(c, i0, i1, getG, r) {         // layers i0..i1, bottom to top, unit by unit
   for (let a = i0; a <= i1; ) {
@@ -2307,15 +2341,25 @@ function compositeCanvas(w, h) {                 // the whole painting (paper + 
   return c;
 }
 
+// (Blend modes: the below cache starts with the paper, so a blended layer in it mixes with the paper as on
+// screen. The above cache only holds the Normal layers right above the active one, since a blended layer
+// has to mix with everything under it; comp.cut is the first blended one, drawn directly from there up.)
 // Layer caches. While you paint only the active layer changes, so the layers under its unit are kept
 // flattened in comp.below and the ones over it in comp.above, and every frame is drawn from three images
 // however many layers there are. The active unit, when it has clipped layers that show, is put together in
 // comp.act (which also serves as scratch while the other two are built). Each cache is keyed by what is
 // in it (ids, pixel versions, order, visibility, opacity, clip), so a change to one of its layers rebuilds
 // it on the next frame, while changes to the active layer (say, undoing a stroke on it) leave it alone.
-const comp = { below: null, above: null, act: null, kB: '', kA: '', kU: '' };
+const comp = { below: null, above: null, act: null, vg: null, kB: '', kA: '', kU: '', cut: 0 };
 function dropComp(k) { if (comp[k]) { comp[k].canvas.width = 0; comp[k] = null; } }
-function freeComp() { dropComp('below'); dropComp('above'); dropComp('act'); comp.kB = comp.kA = comp.kU = ''; }
+function freeComp() { dropComp('below'); dropComp('above'); dropComp('act'); dropComp('vg'); comp.kB = comp.kA = comp.kU = ''; }
+// A screen-sized scratch, for clipping groups drawn straight onto the screen (above a blended layer).
+function viewScratch() {
+  let x = comp.vg;
+  if (!x || x.canvas.width !== view.width || x.canvas.height !== view.height) { if (x) x.canvas.width = 0; x = comp.vg = makeCanvas(view.width, view.height).getContext('2d'); }
+  x.setTransform(vctx.getTransform()); x.imageSmoothingEnabled = vctx.imageSmoothingEnabled; x.imageSmoothingQuality = vctx.imageSmoothingQuality;
+  return x;
+}
 function compCtx(k) {
   let x = comp[k];
   if (!x || x.canvas.width !== doc.w || x.canvas.height !== doc.h) {
@@ -2330,22 +2374,25 @@ function rangeKey(i0, i1) {                      // '' when a cache would save n
   for (let i = i0; i <= i1; i++) {
     const L = doc.layers[i];
     if (shows(L)) n++;
-    s += L.id + '.' + L.ver + (L.visible ? '' : 'h') + (L.clip ? 'c' : '') + L.opacity + ',';
+    s += L.id + '.' + L.ver + (L.visible ? '' : 'h') + (L.clip ? 'c' : '') + L.opacity + (L.blend && L.blend !== 'normal' ? L.blend : '') + ',';
   }
-  return n < 2 ? '' : compGen + '|' + doc.w + 'x' + doc.h + '|' + i0 + '-' + i1 + '|' + s;
+  return n < 2 ? '' : compGen + '|' + doc.w + 'x' + doc.h + '|' + doc.bg + '|' + i0 + '-' + i1 + '|' + s;
 }
 function hasGroup(i0, i1) { for (let i = i0 + 1; i <= i1; i++) if (doc.layers[i].clip && shows(doc.layers[i])) return true; return false; }
 function updateComp(a, b, dmg) {
   const n = doc.layers.length;
-  const kB = rangeKey(0, a - 1), kA = rangeKey(b + 1, n - 1);
+  let cut = b + 1;                                // first blended layer (unit base) above the active unit
+  while (cut < n && blendOp(doc.layers[cut]) === 'source-over') { cut++; while (cut < n && doc.layers[cut].clip) cut++; }
+  comp.cut = cut;
+  const kB = rangeKey(0, a - 1), kA = rangeKey(b + 1, cut - 1);
   const m = shows(doc.layers[a]) ? unitMembers(a, b) : [], kU = m.length ? rangeKey(a, b) : '';
   const getG = () => { comp.kU = null; return compCtx('act'); };   // borrowed as scratch: rebuilt afterwards
   if (kB !== comp.kB) {
-    if (kB) { const x = compCtx('below'); x.clearRect(0, 0, doc.w, doc.h); drawRange(x, 0, a - 1, getG); } else dropComp('below');
+    if (kB) { const x = compCtx('below'); x.fillStyle = doc.bg; x.fillRect(0, 0, doc.w, doc.h); drawRange(x, 0, a - 1, getG); } else dropComp('below');
     comp.kB = kB;
   }
   if (kA !== comp.kA) {
-    if (kA) { const x = compCtx('above'); x.clearRect(0, 0, doc.w, doc.h); drawRange(x, b + 1, n - 1, getG); } else dropComp('above');
+    if (kA) { const x = compCtx('above'); x.clearRect(0, 0, doc.w, doc.h); drawRange(x, b + 1, cut - 1, getG); } else dropComp('above');
     comp.kA = kA;
   }
   if (kU) {
@@ -2353,7 +2400,7 @@ function updateComp(a, b, dmg) {
     else if (dmg) composeUnit(comp.act, a, m, dmg);                      // a stroke: just the part it touched
     comp.kU = kU;
   } else {
-    if (!(kB && hasGroup(0, a - 1)) && !(kA && hasGroup(b + 1, n - 1))) dropComp('act');
+    if (!(kB && hasGroup(0, a - 1)) && !(kA && hasGroup(b + 1, cut - 1))) dropComp('act');
     comp.kU = '';
   }
 }
@@ -2393,10 +2440,13 @@ function render() {
   c.imageSmoothingEnabled = k < 2.5;
   c.imageSmoothingQuality = 'medium';
   if (n) {
-    if (comp.kB) c.drawImage(comp.below.canvas, 0, 0); else if (a > 0) drawRange(c, 0, a - 1, null);
-    if (comp.kU) { c.globalAlpha = doc.layers[a].opacity; c.drawImage(comp.act.canvas, 0, 0); c.globalAlpha = 1; }
-    else drawUnit(c, a, b, null);                // (the lifted transform pixels are drawn in their layer's place)
-    if (comp.kA) c.drawImage(comp.above.canvas, 0, 0); else if (b < n - 1) drawRange(c, b + 1, n - 1, null);
+    if (comp.kB) c.drawImage(comp.below.canvas, 0, 0); else if (a > 0) drawRange(c, 0, a - 1, viewScratch);
+    if (comp.kU) {
+      c.globalAlpha = doc.layers[a].opacity; c.globalCompositeOperation = blendOp(doc.layers[a]);
+      c.drawImage(comp.act.canvas, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    } else drawUnit(c, a, b, viewScratch);       // (the lifted transform pixels are drawn in their layer's place)
+    if (comp.kA) c.drawImage(comp.above.canvas, 0, 0); else if (b + 1 < comp.cut) drawRange(c, b + 1, comp.cut - 1, viewScratch);
+    if (comp.cut < n) drawRange(c, comp.cut, n - 1, viewScratch);   // blended layers and everything over them
   }
   c.globalAlpha = 1;
   drawSelectionOutline(c);
@@ -2896,7 +2946,7 @@ function toggleLayerLock(L) {
   pushUndo({ undo() { L.lock = !v; }, redo() { L.lock = v; } });
 }
 const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3 3.8M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/></svg>';
-const layerNote = (L, i) => [L.opacity < 1 ? Math.round(L.opacity * 100) + '%' : '', isClipped(i) ? 'clipped' : '', L.alock ? 'alpha lock' : '', L.lock ? 'locked' : ''].filter(Boolean).join(' · ');
+const layerNote = (L, i) => [blendOp(L) !== 'source-over' ? blendName(L) : '', L.opacity < 1 ? Math.round(L.opacity * 100) + '%' : '', isClipped(i) ? 'clipped' : '', L.alock ? 'alpha lock' : '', L.lock ? 'locked' : ''].filter(Boolean).join(' · ');
 // Each row: thumbnail, name (with opacity / clip / alpha lock noted under it), lock, visibility. The active
 // layer is outlined and has its opacity slider right in its row.
 function buildLayers() {
@@ -2927,6 +2977,7 @@ function buildLayers() {
   const L = activeLayer();
   $('#lOpacity').value = Math.round(L.opacity * 100); $('#oLOp').textContent = Math.round(L.opacity * 100) + '%';
   $('#lClip').classList.toggle('on', isClipped(doc.active)); $('#lClip').disabled = doc.active === 0;
+  $('#lBlend').value = L.blend || 'normal';
   $('#lAlpha').classList.toggle('on', !!L.alock);
 }
 function toggleClip() {                    // Clip ↓: clip the active layer to the layer(s) below, or stop clipping
@@ -2937,6 +2988,14 @@ function toggleClip() {                    // Clip ↓: clip the active layer to
   pushUndo({ undo() { L.clip = !v; }, redo() { L.clip = v; } });
 }
 $('#lClip').onclick = toggleClip;
+// Blend mode of the active layer (undoable).
+$('#lBlend').innerHTML = BLENDS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+$('#lBlend').onchange = e => {
+  const L = activeLayer(), was = L.blend || 'normal', v = e.target.value;
+  if (v === was) return;
+  L.blend = v; changed();
+  pushUndo({ undo() { L.blend = was; }, redo() { L.blend = v; } });
+};
 // Alpha lock: strokes, the fill brush, Fill and blur only change pixels that already have paint, and every
 // pixel keeps exactly the transparency it had (paint goes on with 'source-atop'). The eraser would change
 // transparency, so it does nothing on a locked layer. Transform, Clear and Delete still work.
@@ -2964,7 +3023,7 @@ $('#lDup').onclick = () => {
   const S = activeLayer(), L = makeLayer(S.name + ' copy');
   if (S.canvas.width) setLayerCanvas(L, layerCrop(S, layerRect(S)), S.ox, S.oy);
   L.bb = S.bb && { ...S.bb }; L.exact = S.exact;
-  L.opacity = S.opacity; L.visible = S.visible; L.clip = S.clip; L.alock = S.alock; L.lock = S.lock; updateThumb(L);
+  L.opacity = S.opacity; L.visible = S.visible; L.clip = S.clip; L.alock = S.alock; L.lock = S.lock; L.blend = S.blend; updateThumb(L);
   addLayerUndoable(L, doc.active + 1);
 };
 $('#lDel').onclick = () => {
@@ -3005,7 +3064,13 @@ $('#lMerge').onclick = () => {
   const c = lo.ctx;
   c.save();
   if (!atop && loOp < 1 && before.c) { c.globalCompositeOperation = 'copy'; c.globalAlpha = loOp; c.drawImage(before.c, before.x, before.y); lo.opacity = 1; }
-  if (up.visible && up.canvas.width) { c.globalCompositeOperation = atop ? 'source-atop' : 'source-over'; c.globalAlpha = up.opacity; c.drawImage(up.canvas, up.ox, up.oy); }
+  if (up.visible && up.canvas.width) {
+    if (atop && blendOp(up) !== 'source-over') {       // clipped and blended: cut to the lower layer's paint, then blend
+      const t = makeCanvas(doc.w, doc.h), tx = t.getContext('2d');
+      tx.drawImage(up.canvas, up.ox, up.oy); tx.globalCompositeOperation = 'destination-in'; tx.drawImage(lo.canvas, 0, 0);
+      c.globalCompositeOperation = blendOp(up); c.globalAlpha = up.opacity; c.drawImage(t, 0, 0); t.width = 0;
+    } else { c.globalCompositeOperation = atop ? 'source-atop' : blendOp(up); c.globalAlpha = up.opacity; c.drawImage(up.canvas, up.ox, up.oy); }
+  }
   c.restore();
   if (up.visible && !atop) growBB(lo, up.bb); else lo.exact = false;
   const after = snapLayer(lo), loOp2 = lo.opacity;
@@ -3205,7 +3270,7 @@ async function doSave() {
   }
   const updated = Date.now(), thumb = await projThumb();
   await kv('readwrite', 'proj:' + id, { v: 3, id, name: projName, w: doc.w, h: doc.h, bg: doc.bg, active: doc.active, updated,
-    layers: doc.layers.map(L => ({ name: L.name, visible: L.visible, opacity: L.opacity, clip: !!L.clip, alock: !!L.alock, lock: !!L.lock, x: L.bx | 0, y: L.by | 0, blob: L.blob })) });
+    layers: doc.layers.map(L => ({ name: L.name, visible: L.visible, opacity: L.opacity, clip: !!L.clip, alock: !!L.alock, lock: !!L.lock, blend: L.blend || 'normal', x: L.bx | 0, y: L.by | 0, blob: L.blob })) });
   await withIndex(idx => {
     const e = { id, name: projName, updated, w: doc.w, h: doc.h, n: doc.layers.length, thumb };
     const i = idx.findIndex(p => p.id === id);
@@ -3216,7 +3281,7 @@ async function doSave() {
 async function loadRecord(d) {
   newDoc(d.w, d.h, d.bg);
   for (const l of d.layers) {
-    const L = makeLayer(l.name); L.visible = l.visible; L.opacity = l.opacity; L.clip = !!l.clip; L.alock = !!l.alock; L.lock = !!l.lock;
+    const L = makeLayer(l.name); L.visible = l.visible; L.opacity = l.opacity; L.clip = !!l.clip; L.alock = !!l.alock; L.lock = !!l.lock; L.blend = BLENDS.some(b => b[0] === l.blend) ? l.blend : 'normal';
     // Older saves have full-size layer PNGs (no x / y); newer ones just the painted box and where it goes.
     if (l.blob) {
       const bmp = await createImageBitmap(l.blob), c = makeCanvas(bmp.width, bmp.height), x = l.x | 0, y = l.y | 0;
@@ -3352,7 +3417,7 @@ async function deleteProjects(ids) {
 const MAGIC = 'TPAINT01';
 function packProject(rec) {
   const meta = { app: 'Nesa Tablet Drawing', name: rec.name, w: rec.w, h: rec.h, bg: rec.bg, active: rec.active,
-    layers: rec.layers.map(l => ({ name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, alock: !!l.alock, lock: !!l.lock, x: l.x | 0, y: l.y | 0, size: l.blob ? l.blob.size : 0 })) };
+    layers: rec.layers.map(l => ({ name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, alock: !!l.alock, lock: !!l.lock, blend: l.blend || 'normal', x: l.x | 0, y: l.y | 0, size: l.blob ? l.blob.size : 0 })) };
   const json = new TextEncoder().encode(JSON.stringify(meta)), head = new Uint8Array(12);
   head.set(new TextEncoder().encode(MAGIC)); new DataView(head.buffer).setUint32(8, json.length, true);
   return new Blob([head, json, ...rec.layers.map(l => l.blob).filter(Boolean)], { type: 'application/octet-stream' });
@@ -3365,7 +3430,7 @@ async function unpackProject(file) {
   let off = 12 + n;
   const layers = meta.layers.map(l => {
     const blob = l.size ? new Blob([buf.slice(off, off + l.size)], { type: 'image/png' }) : null; off += l.size;
-    return { name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, alock: !!l.alock, lock: !!l.lock, x: l.x | 0, y: l.y | 0, blob };
+    return { name: l.name, visible: l.visible, opacity: l.opacity, clip: !!l.clip, alock: !!l.alock, lock: !!l.lock, blend: l.blend || 'normal', x: l.x | 0, y: l.y | 0, blob };
   });
   return { name: meta.name || 'Imported', w: meta.w, h: meta.h, bg: meta.bg || '#ffffff', active: meta.active | 0, layers };
 }
