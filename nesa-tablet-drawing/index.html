@@ -314,7 +314,7 @@
       </div>
       <div class="row" id="rowHard"><label>Hardness</label><input type="range" id="rHard" min="0" max="100"><output id="oHard"></output></div>
       <div class="row" id="rowFlow"><label>Flow</label><input type="range" id="rFlow" min="1" max="100"><output id="oFlow"></output></div>
-      <div class="row"><label>Spacing</label><input type="range" id="rSpace" min="2" max="60"><output id="oSpace"></output></div>
+      <div class="row" id="rowSpace"><label>Spacing</label><input type="range" id="rSpace" min="2" max="60"><output id="oSpace"></output></div>
       <div class="row"><label>Smoothing</label><input type="range" id="rSmooth" min="0" max="100"><output id="oSmooth"></output></div>
       <h3>Pen pressure</h3>
       <div class="row"><label>Pen pressure</label><input type="checkbox" id="cPen"></div>
@@ -459,7 +459,7 @@
     <li><b>Select tool</b>: draw a lasso, rectangle or ellipse. Painting, erasing, Fill and Clear only affect the selected area. Tap the select button again for shape and add / subtract.</li>
     <li>The <b>mirror</b> button flips the view (not the picture). The <b>lock</b> button freezes pan, zoom and rotation.</li>
     <li>Your palm is ignored while the pen is near the screen.</li>
-    <li><b>Brushes build up</b> like paint: going over the same spot again, even within one stroke, makes it stronger. One pass gives the Opacity you set (times Flow and, if switched on, pressure). The eraser works the same way.</li>
+    <li><b>Strokes overlap like pencil marks</b>: where lines cross, or one stroke comes back over itself, both stay visible and the crossing gets darker, smoothly. One pass gives the Opacity you set (times Flow and, if switched on, pressure). Each stroke is one smooth shape, so its edges and ends look the same at any speed. Soft brushes (Hardness under 50%) and the Airbrush add up like spray, so going back and forth piles paint up evenly, turns included. The eraser works the same way.</li>
     <li><b>Inking brush</b> (B): crisp lines; at 100% hardness the edges are pixel-hard, with no smoothing at all. <b>Airbrush</b> (A): a very soft, fuzzy spray that builds up as you go over it.</li>
     <li><b>Pencil</b>: tap the brush button again and pick Pencil. It has paper grain. Going over a line again builds it up, like real graphite. Turn on Pressure → density to press lightly for a grainy line and harder to fill it in; with it off, the line is even and Density sets how grainy it is.</li>
     <li><b>Alpha lock</b> (layers panel, or /): you can only paint over what is already on the layer; transparent areas stay transparent and edges keep their softness. Great for shading inside a shape. The eraser does nothing on a locked layer.</li>
@@ -826,64 +826,24 @@ function redo() {
 function updateUndoBtns() { $('#bUndo').disabled = !undoStack.length; $('#bRedo').disabled = !redoStack.length; }
 
 // ---------------------------------------------------------------- brush engine
-// Input points are smoothed, joined with quadratic curves through midpoints, and stamped
-// with round dabs into a stroke buffer. The buffer is composited onto the layer (with the
-// stroke opacity) over a snapshot of the layer taken when the stroke began, so overlapping
-// dabs in one stroke never darken past the chosen opacity.
-const sprite = makeCanvas(256, 256), spx = sprite.getContext('2d');
-let spriteKey = '';
-// How a dab fades from its hard core (the Hardness share of the radius) to its edge: the inking brush and
-// eraser use a short smooth fall-off; the airbrush a long Gaussian one, so it stays fuzzy far out.
-let spriteProfile = 'round';
+// Input points are smoothed and joined with quadratic curves through midpoints. The inking brush, airbrush,
+// eraser and pencil draw every stroke as one continuous shape (see "stroke shapes" below) into a stroke
+// buffer, which is composited onto the layer over a snapshot of the layer taken when the stroke began.
+// The fill brush lays flood-fill dabs along the path instead.
+// How a stroke fades from its hard core (the Hardness share of the radius) to its edge: the inking brush,
+// eraser and pencil use a short smooth fall-off; the airbrush a long Gaussian one, so it stays fuzzy far out.
 const AIR_K = 5.5, AIR_E = Math.exp(-AIR_K);
-function falloff(u) {                            // u: 0 at the core's edge … 1 at the dab's edge → alpha
-  return spriteProfile === 'air' ? (Math.exp(-AIR_K * u * u) - AIR_E) / (1 - AIR_E) : 1 - u * u * (3 - 2 * u);
+function falloff(u, kind) {                      // u: 0 at the core's edge … 1 at the brush edge → strength
+  return kind === 'air' ? (Math.exp(-AIR_K * u * u) - AIR_E) / (1 - AIR_E) : 1 - u * u * (3 - 2 * u);
 }
-function profileStops(g, h, rgbStr) {
-  g.addColorStop(0, `rgba(${rgbStr},1)`);
-  const n = spriteProfile === 'air' ? 16 : 10;
-  for (let i = 0; i <= n; i++) { const u = i / n; g.addColorStop(Math.min(1, h + (1 - h) * u), `rgba(${rgbStr},${falloff(u).toFixed(4)})`); }
-}
-function ensureSprite(t, ts, kind) {
-  const rgb = t === 'eraser' ? [0, 0, 0] : hsv2rgb(color), profile = kind === 'air' ? 'air' : 'round';
-  const h = ts.hardness, key = rgb.join() + '|' + h + '|' + profile;
-  if (key === spriteKey) return; spriteKey = key; spriteProfile = profile;
-  spx.clearRect(0, 0, 256, 256);
-  const g = spx.createRadialGradient(128, 128, 0, 128, 128, 128);
-  profileStops(g, h, rgb.join(','));
-  spx.fillStyle = g; spx.fillRect(0, 0, 256, 256);
-  graySprites.clear();
-}
-// Pressure -> opacity: dabs go into the buffer as grey levels (grey = opacity) on black with the
-// 'lighten' blend, so each pixel keeps the strongest pressure that touched it instead of piling up.
-// The grey buffer is turned into alpha (SVG luminanceToAlpha filter) and tinted when composited.
-const graySprites = new Map();
-function graySprite(level, hard) {
-  let c = graySprites.get(level);
-  if (c) return c;
-  c = makeCanvas(128, 128); const x = c.getContext('2d'), v = Math.round(level * 255);
-  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
-  profileStops(g, hard, v + ',' + v + ',' + v);
-  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-  graySprites.set(level, c);
-  return c;
+const falloffLUTs = {};
+function falloffLUT(kind) {                      // the fall-off sampled 1024 times, looked up per pixel
+  let t = falloffLUTs[kind];
+  if (!t) { t = falloffLUTs[kind] = new Float32Array(1025); for (let i = 0; i <= 1024; i++) t[i] = falloff(i / 1024, kind); }
+  return t;
 }
 
-// Pencil dabs: a red-only or green-only soft dot at one level (red carries density, green opacity).
-const chanSprites = new Map();
-function chanSprite(ch, level, hard) {
-  const key = ch + '|' + level + '|' + hard;
-  let c = chanSprites.get(key);
-  if (c) return c;
-  if (chanSprites.size > 160) chanSprites.clear();
-  c = makeCanvas(128, 128); const x = c.getContext('2d'), v = Math.round(level * 255);
-  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64), was = spriteProfile;
-  spriteProfile = 'round'; profileStops(g, hard, ch ? `0,${v},0` : `${v},0,0`); spriteProfile = was;
-  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-  chanSprites.set(key, c);
-  return c;
-}
-// Pencil: the stroke is a graphite amount M in the red channel (added up dab by dab, see dab()). A fixed paper
+// Pencil: the stroke is a graphite amount M in the red channel (laid down by the stroke shape). A fixed paper
 // grain G (0..0.5, tiled in canvas space so it stays put under repeated strokes) is added, and a pixel
 // gets graphite where M + G rises above 0.5. A light touch only catches the high points of the paper;
 // pressing harder fills in the valleys. Texture sets how soft that threshold is.
@@ -970,20 +930,6 @@ function pencilMask(r, ts) {               // fills tmp's rect r with the pencil
     tctx.putImageData(out, r.x, r.y);
   }
 }
-// Inking brush at 100% hardness: a dab is the whole pixels whose centres fall inside the circle, drawn as
-// pixel-aligned rows, so edges have no anti-aliasing at all (like a pixel-art brush).
-function pixelDab(c, x, y, r) {
-  c.beginPath();
-  let any = false;
-  for (let py = Math.floor(y - r), e = Math.ceil(y + r); py <= e; py++) {
-    const dy = py + 0.5 - y, h2 = r * r - dy * dy;
-    if (h2 < 0) continue;
-    const hw = Math.sqrt(h2), x0 = Math.ceil(x - hw - 0.5), x1 = Math.floor(x + hw - 0.5);
-    if (x1 >= x0) { c.rect(x0, py, x1 - x0 + 1, 1); any = true; }
-  }
-  if (!any) c.rect(Math.floor(x), Math.floor(y), 1, 1);   // tiny brush: at least the pixel under the centre
-  c.fill();
-}
 const emptyBB = () => ({ x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
 function clampBB(b) {
   const x = Math.max(0, Math.floor(b.x0)), y = Math.max(0, Math.floor(b.y0));
@@ -1025,63 +971,406 @@ let lastPenPressure = -1;
 function radiusAt(p) { return stroke.ts.size / 2 * (prefs.pSize ? prefs.pMin + (1 - prefs.pMin) * p : 1); }
 function spacingAt(p) { return Math.max(0.35, radiusAt(p) * 2 * stroke.ts.spacing); }
 
-function dab(x, y, p) {
-  const st = stroke;
-  if (st.fill) {                               // the fill brush floods later (runFill), from the path since its last dab
-    const f = st.fill, px = f.lx ?? x, py = f.ly ?? y; f.lx = x; f.ly = y;
-    f.q.push(x, y, Math.max(0.5, radiusAt(p)), st.ts.flow * (prefs.pFlow ? p : 1), prefs.pOp ? Math.max(1, Math.round(p * 32)) / 32 : 1, px, py);
-    return;
+function dab(x, y, p) {                     // the fill brush: queue a flood (runFill) from the path since its last dab
+  const st = stroke, f = st.fill, px = f.lx ?? x, py = f.ly ?? y; f.lx = x; f.ly = y;
+  f.q.push(x, y, Math.max(0.5, radiusAt(p)), st.ts.flow * (prefs.pFlow ? p : 1), prefs.pOp ? Math.max(1, Math.round(p * 32)) / 32 : 1, px, py);
+}
+
+// ---------------------------------------------------------------- stroke shapes
+// The inking brush, airbrush, eraser and pencil draw a stroke as one continuous shape, not a row of stamped
+// dots. The path is cut into short straight pieces, and each pixel near a piece takes the brush's fall-off at
+// its distance from the piece (a capsule: round ends, with size and strength following the pressure along
+// it). Edges are exactly as hard or soft as Hardness says, the ends are even, and no dab pattern can show.
+// Overlaps behave like pencil marks on paper: where the path comes back over pixels it covered earlier (a
+// crossing, a loop, hatching back and forth), the new pass lies over the old one and both count. Strengths a
+// then b give 1 − (1 − a)(1 − b), exactly like a second stroke drawn on top (the pencil adds up graphite).
+// Pixels the brush keeps touching while it simply moves along (it is wider than each step) are one pass, so
+// drawing speed, a shaky hand, the direction or how the path is cut change nothing. This is told per pixel
+// from how far along the path it was last touched: within about a brush radius it is the same pass, from
+// about three radii on it is a new one, and in between the two blend smoothly, so there is never a seam.
+// Per pixel (typed arrays as big as the document, cleared where the previous stroke went): cur = this pass's
+// strength (the strongest touch), acc = the earlier passes together, at = how far along the path the last
+// touch was (the pixel's own position along it), op = the pencil's opacity. Each frame they are written into the stroke
+// buffer (colour + alpha, or for the pencil red = graphite, green = opacity), only where the stroke changed.
+let shapeMain = null, shapeSmall = null, shapeImg = null;
+function shapeBegin(st) {
+  const small = st.id === -1, w = doc.w, h = doc.h;   // (id -1: the brush settings test stroke, with small arrays of its own)
+  let S = small ? shapeSmall : shapeMain;
+  if (!S || S.w !== w || S.h !== h) {
+    S = { w, h, cur: new Uint8Array(w * h), acc: new Uint8Array(w * h), at: new Float32Array(w * h), op: null, prev: null };
+    if (small) shapeSmall = S; else shapeMain = S;
+  } else if (S.prev) shapeClear(S, S.prev);
+  if (st.pencil && !S.op) S.op = new Uint8Array(w * h);
+  st.spray = !st.pencil && (st.air || (!st.hard && st.ts.hardness < 0.5));   // (see "spray" below)
+  if (st.spray && !S.den) S.den = new Float32Array(w * h);
+  S.prev = st.bb;                                     // (everything this stroke touches lies inside its box)
+  if (shapeImg && shapeImg.width * shapeImg.height > 1 << 20) shapeImg = null;
+  const kind = st.pixel ? 'pixel' : st.hard ? 'hard' : st.air ? 'air' : 'round';
+  const fk = kind === 'air' ? 'air' : 'round';
+  Object.assign(st, { sh: S, shKind: kind, lut: falloffLUT(fk), qlut: kind === 'air' || kind === 'round' ? falloffQLUT(fk, st.ts.hardness) : null, rgb: hexRgb(st.col), arc: 0, seg: null,
+                      sprayT: st.spray ? sprayTable(fk, st.ts.hardness) : null, dot: null });
+}
+const falloffQLUTs = new Map();
+function falloffQLUT(kind, h) {                      // the fall-off by squared distance (d / r)², so most pixels need no square root
+  const key = kind + h;
+  let t = falloffQLUTs.get(key);
+  if (!t) {
+    if (falloffQLUTs.size > 24) falloffQLUTs.clear();
+    t = new Float32Array(4097);
+    for (let i = 0; i <= 4096; i++) { const u = (Math.sqrt(i / 4096) - h) / (1 - h); t[i] = u <= 0 ? 1 : falloff(Math.min(1, u), kind); }
+    falloffQLUTs.set(key, t);
   }
+  return t;
+}
+function shapeClear(S, b) {                          // forget what a stroke left inside box b
+  const x0 = Math.max(0, Math.floor(b.x0)), y0 = Math.max(0, Math.floor(b.y0)), x1 = Math.min(S.w, Math.ceil(b.x1)), y1 = Math.min(S.h, Math.ceil(b.y1));
+  if (x1 <= x0 || y1 <= y0) return;
+  for (let y = y0; y < y1; y++) {
+    const i = y * S.w;
+    S.cur.fill(0, i + x0, i + x1); S.acc.fill(0, i + x0, i + x1);
+    if (S.op) S.op.fill(0, i + x0, i + x1);
+    if (S.den) S.den.fill(0, i + x0, i + x1);
+  }
+}
+function shapePt(st, x, y, p, s) {                 // a path point: radius and strengths at pressure p, path length s
   let r = radiusAt(p), a = st.ts.flow * (prefs.pFlow ? p : 1);
   if (r < 0.5) { a *= r / 0.5; r = 0.5; }
-  if (st.build) a = buildAlpha(st, a * (prefs.pOp ? p : 1), r, p);
-  if (a <= 0.002) return;
-  bctx.globalAlpha = a;
-  const q = v => Math.max(1, Math.round(v * 32)) / 32;
-  if (st.pencil) {
-    // Pencil, like real graphite: red = graphite laid down. Every dab ADDS a little ('lighter'), so going
-    // over the same spot again, even within one stroke, fills in more of the paper grain. One pass lays
-    // down about Density × 0.62 (× pressure with Pressure → density on): each dab adds that amount divided
-    // by how many dabs cover a point in one pass. The grain (0..0.5) is added when the stroke is shown and
-    // paint appears where the sum passes 0.5. Green = opacity (× pressure with Pressure → opacity on),
-    // which keeps its strongest value ('lighten'), so one stroke stays even in strength.
-    const dep = (st.ts.pDensity ? p : 1) * (st.ts.density ?? 1) * 0.62 * 1.2;   // (1.2: soft dab edges add less than the count says)
-    const n = 2 * r / spacingAt(p) * (st.hard ? 1 : 0.5 + st.ts.hardness / 2);   // dabs over a point in one pass
-    bctx.globalCompositeOperation = 'lighter'; bctx.globalAlpha = clamp(a * dep / Math.max(1, n), 0, 1);
-    if (st.hard) { bctx.fillStyle = '#f00'; bctx.beginPath(); bctx.arc(x, y, r, 0, TAU); bctx.fill(); }
-    else bctx.drawImage(chanSprite(0, 1, st.ts.hardness), x - r, y - r, r * 2, r * 2);
-    bctx.globalCompositeOperation = 'lighten'; bctx.globalAlpha = a;
-    const ol = q(prefs.pOp ? p : 1);
-    if (st.hard) { bctx.fillStyle = `rgb(0,${Math.round(ol * 255)},0)`; bctx.beginPath(); bctx.arc(x, y, r, 0, TAU); bctx.fill(); }
-    else bctx.drawImage(chanSprite(1, ol, st.ts.hardness), x - r, y - r, r * 2, r * 2);
-  } else if (st.mask) {
-    const lv = q(p);
-    if (st.pixel) { const v = Math.round(lv * 255); bctx.fillStyle = `rgb(${v},${v},${v})`; pixelDab(bctx, x, y, r); }
-    else if (st.hard) { const v = Math.round(lv * 255); bctx.fillStyle = `rgb(${v},${v},${v})`; bctx.beginPath(); bctx.arc(x, y, r, 0, TAU); bctx.fill(); }
-    else bctx.drawImage(graySprite(lv, st.ts.hardness), x - r, y - r, r * 2, r * 2);
+  if (st.pencil) return { x, y, s, r, v: a * (st.ts.pDensity ? p : 1) * (st.ts.density ?? 1) * 0.62, o: a * (prefs.pOp ? p : 1) };
+  const k = Math.min(1, st.ts.opacity * a * (prefs.pOp ? p : 1));
+  return { x, y, s, r, v: st.spray ? -Math.log(1 - Math.min(0.995, k)) : k, o: 0 };
+}
+function shapeStart(st, pt) {                       // the first point: a round dot
+  const A = shapePt(st, pt.x, pt.y, pt.p, 0);
+  if (st.spray) { st.dot = A; st.rope = { x: pt.x, y: pt.y }; st.ropeLen = Math.max(4 * st.minD, 0.05 * A.r); }   // (spray lays nothing until it moves; a tap gets a dot at the end)
+  else shapeSeg(st, A, A, true);
+  st.seg = { A, pts: [] };                          // the straight piece being gathered: where it starts, the path points since
+}
+function shapeTo(st, x, y, p) {
+  const g = st.seg, L = st.last;
+  st.last = { x, y, p };
+  if (st.spray) {                                   // spray counts travel: a short rope, so a pen trembling on the spot travels nowhere
+    const R = st.rope, dx = x - R.x, dy = y - R.y, d = Math.hypot(dx, dy);
+    if (d <= st.ropeLen) return;
+    const k = (d - st.ropeLen) / d;
+    x = R.x + dx * k; y = R.y + dy * k; st.arc += d - st.ropeLen; R.x = x; R.y = y;
+  } else st.arc += Math.hypot(x - L.x, y - L.y);
+  const P = shapePt(st, x, y, p, st.arc);
+  if (g.pts.length && !shapeFits(g.A, g.pts, P)) { const Q = g.pts[g.pts.length - 1]; shapeSeg(st, g.A, Q, false); g.A = Q; g.pts = []; }
+  g.pts.push(P);
+  if (Math.hypot(P.x - g.A.x, P.y - g.A.y) >= Math.max(2, 2 * Math.min(g.A.r, P.r)) || g.pts.length >= 48) { shapeSeg(st, g.A, P, false); g.A = P; g.pts = []; }
+}
+function shapeFits(A, pts, P) {                     // does one straight piece A → P follow the path through pts (¼ px, and size and strength)?
+  const dx = P.x - A.x, dy = P.y - A.y, l2 = dx * dx + dy * dy;
+  for (const Q of pts) {
+    const t = l2 > 1e-12 ? clamp(((Q.x - A.x) * dx + (Q.y - A.y) * dy) / l2, 0, 1) : 0;
+    const ex = A.x + dx * t - Q.x, ey = A.y + dy * t - Q.y;
+    if (ex * ex + ey * ey > 0.0625 || Math.abs(A.r + (P.r - A.r) * t - Q.r) > 0.25 ||
+        Math.abs(A.v + (P.v - A.v) * t - Q.v) > 0.01 || Math.abs(A.o + (P.o - A.o) * t - Q.o) > 0.01) return false;
   }
-  else if (st.pixel) pixelDab(bctx, x, y, r);
-  else if (st.hard) { bctx.beginPath(); bctx.arc(x, y, r, 0, TAU); bctx.fill(); }
-  else bctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
+  return true;
+}
+// Each frame the piece gathered so far is drawn, so the screen keeps up with the pen. That redraws the round
+// front end every frame (half a brush circle of pixels), which for a huge brush on a slow device can take
+// longer than a frame: then st.lag grows, and the front end waits until the pen has moved that far (a few to
+// a few dozen pixels), so frames stay smooth. It shrinks back to nothing as soon as there is time again.
+function shapeFlush(st) {
+  const g = st.seg;
+  if (st.spray && st.ending && g) { const k = st.ropeLen, L = st.last; st.ropeLen = 0; shapeTo(st, L.x, L.y, L.p); st.ropeLen = k; }   // the rope catches up where the pen lifted
+  if (!g || !g.pts.length) return;
+  const Q = g.pts[g.pts.length - 1];
+  if (st.lag && !st.ending && Math.hypot(Q.x - g.A.x, Q.y - g.A.y) < st.lag) return;
+  shapeSeg(st, g.A, Q, false); g.A = Q; g.pts = [];
+}
+function shapeEnd(st) {                             // the pen lifted: a spray stroke shorter than its brush also gets a dot, fading out with length
+  const A = st.dot;
+  if (!st.spray || !A) return;
+  const k = 1 - st.arc / (2 * A.r);
+  if (k > 0) sprayDot(st, A, k);
+}
+function shapeTimed(st, ms) {                       // how long this frame's stroke work took → the front-end lag
+  if (ms > 6) st.lag = Math.min(st.seg ? st.seg.A.r * 0.4 : 0, (st.lag || 0) * 1.5 + 2);
+  else if (st.lag && ms < 3) st.lag = st.lag < 1 ? 0 : st.lag * 0.6;
+}
+// One straight piece A → B. Unless it is the first (cap), only pixels ahead of A are visited: the ones behind
+// lie in the previous piece, which already gave them at least as much.
+function shapeSeg(st, A, B, cap) {
+  if (st.spray) return spraySeg(st, A, B);
+  const S = st.sh, W = S.w, H = S.h, cur = S.cur, acc = S.acc, at = S.at, op = S.op, lut = st.lut, pencil = st.pencil;
+  const pix = st.shKind === 'pixel', hard = st.shKind === 'hard', h = st.ts.hardness;
+  const dx = B.x - A.x, dy = B.y - A.y, len = Math.sqrt(dx * dx + dy * dy), line = len > 1e-6;
+  if (!line && !cap) return;
+  const ux = line ? dx / len : 0, uy = line ? dy / len : 0;
+  const R = Math.max(A.r, B.r) + 1;                 // reach (with a pixel to spare for the anti-aliased edge)
+  const y0 = Math.max(0, Math.floor(Math.min(A.y, B.y) - R)), y1 = Math.min(H - 1, Math.floor(Math.max(A.y, B.y) + R));
+  const g0 = 1.25 * R + 2, gk = 1 / (2 * R + 4);    // gap in path length since the last touch: up to g0 the same pass; a new one from g0 + 2R + 4
+  const ax = A.x, ay = A.y, ar = A.r, av = A.v, ao = A.o, as = A.s, invLen = line ? 1 / len : 0;
+  const dr = B.r - ar, dv = B.v - av, dO = B.o - ao, dS = B.s - as;
+  const mode = pix ? 0 : hard ? 1 : 2;
+  const hConst = h < 1 - 1 / Math.min(ar, B.r), qlut = st.qlut, qk = 4096 / (ar * ar);   // (thin soft brushes: core shrunk per pixel instead)
+  const tStep = ux * invLen, eStep = -uy;
+  let bx0 = W, bx1 = -1, by0 = H, by1 = -1;
+  for (let py = y0; py <= y1; py++) {
+    const ry = py + 0.5 - A.y, qy = py + 0.5 - B.y;
+    let lo = Infinity, hi = -Infinity, q = R * R - qy * qy;   // this row's x range: the end circle(s) and the band between them
+    if (q >= 0) { q = Math.sqrt(q); lo = B.x - q; hi = B.x + q; }
+    if (cap) { q = R * R - ry * ry; if (q >= 0) { q = Math.sqrt(q); if (A.x - q < lo) lo = A.x - q; if (A.x + q > hi) hi = A.x + q; } }
+    if (line) {
+      const e0 = ry * ux, t0 = ry * uy;             // across = e0 − (x − A.x)·uy, along = (x − A.x)·ux + t0
+      let b0 = -Infinity, b1 = Infinity;
+      if (uy > 1e-9 || uy < -1e-9) { let u = (e0 - R) / uy, v = (e0 + R) / uy; if (u > v) { const w = u; u = v; v = w; } b0 = A.x + u; b1 = A.x + v; }
+      else if (e0 > R || e0 < -R) b1 = -Infinity;
+      if (ux > 1e-9 || ux < -1e-9) { let u = -t0 / ux, v = (len - t0) / ux; if (u > v) { const w = u; u = v; v = w; } if (A.x + u > b0) b0 = A.x + u; if (A.x + v < b1) b1 = A.x + v; }
+      else if (t0 < 0 || t0 > len) b1 = -Infinity;
+      if (b1 >= b0) { if (b0 < lo) lo = b0; if (b1 > hi) hi = b1; }
+      if (!cap) {                                   // only ahead of A
+        if (ux > 1e-9) { const c = A.x - t0 / ux; if (c > lo) lo = c; }
+        else if (ux < -1e-9) { const c = A.x - t0 / ux; if (c < hi) hi = c; }
+        else if (t0 < 0) continue;
+      }
+    }
+    const xs = Math.max(0, Math.ceil(lo - 0.5)), xe = Math.min(W - 1, Math.floor(hi - 0.5));
+    if (xe < xs) continue;
+    const row = py * W, rx0 = xs + 0.5 - ax, ry2 = ry * ry, qy2 = qy * qy;
+    // Along the row everything is stepped, not recomputed: tr = position along the piece (0 at A, 1 at B),
+    // e = signed distance across it, qa / qb = x distance to A / B. The squared distance d2 picks the right one.
+    let tr = line ? (rx0 * ux + ry * uy) * invLen : -1, e = ry * ux - rx0 * uy, qa = rx0, qb = xs + 0.5 - B.x, any = false;
+    for (let px = xs; px <= xe; px++, tr += tStep, e += eStep, qa++, qb++) {
+      let t, d2, ts = tr;                                           // (ts: where along the path this pixel lies)
+      if (tr < 0) { if (!cap) continue; t = ts = 0; d2 = qa * qa + ry2; }   // round end at A (the first piece only)
+      else if (tr > 1) { t = 1; d2 = qb * qb + qy2; }                // round end at B
+      else { t = tr; d2 = e * e; }                                  // beside the piece
+      const r = dr === 0 ? ar : ar + dr * t;
+      let cov;
+      if (mode === 0) { if (d2 > r * r) continue; cov = 1; }        // pixel-hard: whole pixels whose centres are inside
+      else if (mode === 1) {                                         // hard: a one-pixel anti-aliased edge
+        const re = r + 0.5, ri = r - 0.5;
+        if (d2 >= re * re) continue;
+        cov = d2 <= ri * ri ? 1 : Math.min(1, re - Math.sqrt(d2));
+      } else {                                                       // soft: the fall-off, never narrower than a pixel
+        const r2 = r * r;
+        if (d2 >= r2) continue;
+        if (hConst) cov = qlut[(d2 * (dr === 0 ? qk : 4096 / r2)) | 0];
+        else { const hh = r > 1 ? Math.min(h, 1 - 1 / r) : 0, u = (Math.sqrt(d2) / r - hh) / (1 - hh); cov = u <= 0 ? 1 : lut[(u * 1024) | 0]; }
+      }
+      const val = ((dv === 0 ? av : av + dv * t) * cov * 255 + 0.5) | 0, ov = pencil ? ((ao + dO * t) * cov * 255 + 0.5) | 0 : 0;
+      if (val <= 0 && ov <= 0) continue;
+      const i = row + px, c = cur[i], a = acc[i], s = as + dS * ts;
+      if (c === 0 && a === 0) cur[i] = val;            // first touch in this stroke
+      else {
+        const gap = s - at[i];                        // (a little behind counts as 0: the same pass)
+        if (gap <= g0) { if (val > c) cur[i] = val; }   // the same pass: keep the strongest
+        else {                                          // the path has come back: lay the old pass down, start a new one
+          // w (0…1): how much of a new pass this is. That share of the old pass goes down for good; the
+          // rest stays in this pass, sized so the pixel is never lighter than before (no seams in between)
+          let w = (gap - g0) * gk; w = w >= 1 ? 1 : w * w * (3 - 2 * w);
+          const cw = c * w;
+          let keep;
+          if (pencil) { acc[i] = Math.min(255, (a + cw + 0.5) | 0); keep = (c - cw + 0.5) | 0; }   // graphite adds up
+          else { acc[i] = (255.5 - (255 - a) * (255 - cw) / 255) | 0; keep = (255 * (c - cw) / (255 - cw) + 0.5) | 0; }
+          cur[i] = val > keep ? val : keep;
+        }
+      }
+      at[i] = s;
+      if (pencil && ov > op[i]) op[i] = ov;
+      any = true;
+    }
+    if (any) { if (xs < bx0) bx0 = xs; if (xe > bx1) bx1 = xe; if (py < by0) by0 = py; by1 = py; }
+  }
+  if (bx1 < bx0) return;
   for (const b of [st.bb, st.dirty]) {
-    if (x - r - 2 < b.x0) b.x0 = x - r - 2; if (y - r - 2 < b.y0) b.y0 = y - r - 2;
-    if (x + r + 2 > b.x1) b.x1 = x + r + 2; if (y + r + 2 > b.y1) b.y1 = y + r + 2;
+    if (bx0 < b.x0) b.x0 = bx0; if (by0 < b.y0) b.y0 = by0;
+    if (bx1 + 1 > b.x1) b.x1 = bx1 + 1; if (by1 + 1 > b.y1) b.y1 = by1 + 1;
   }
 }
-// Brushes build up, like paint (inking brush, airbrush, eraser): every dab lays a little over what the
-// stroke has laid already (source-over in the stroke buffer, which goes onto the layer at full strength),
-// so wherever a stroke passes again, even crossing itself, it gets stronger. Each dab's strength is set so
-// that ONE pass over a point gives exactly Opacity × the rest (flow, pressure): n dabs cover a point in one
-// pass (fewer, in effect, for soft dabs), and n dabs of strength a leave 1 − (1 − a)^n.
-function buildAlpha(st, k, r, p) {
-  const T = clamp(st.ts.opacity * k, 0, 0.995), h = st.ts.hardness;
-  const avg = st.pixel || st.hard ? 1 : st.air ? h + (1 - h) * 0.375 : 0.5 + h / 2;   // mean dab strength across it
-  const n = Math.max(1, 2 * r / spacingAt(p) * avg);
-  return 1 - Math.pow(1 - T, 1 / n);
+// Spray: the airbrush and every soft brush (Hardness under 50%) lay paint that adds up for as long as the brush
+// passes over a spot, counted along the path (not in time, so drawing speed makes no difference). Soft brushes
+// overlap themselves a lot when hatching back and forth, and paint really does pile up at the turns; taking
+// the strongest touch there instead (like the firm brushes) would leave pale creases. Each piece adds a
+// paint density D per pixel, and the colour's alpha is 1 − e^−D, so passes and crossings combine like layers
+// of paint (a then b gives 1 − (1 − a)(1 − b)) and the result never depends on how the path is cut.
+// What is added along a piece is a kernel K chosen so that one straight pass has exactly the brush's own
+// fall-off across it (K is the fall-off "unprojected": an inverse Abel transform, solved shell by shell from
+// the outside in). One straight pass gives Opacity × Flow in its middle; its ends fade softly.
+const sprayTables = new Map();
+function sprayTable(kind, h) {                       // G(e, v): K at e radii from a line, summed along it from −1 to v radii
+  const key = kind + h;
+  let T = sprayTables.get(key);
+  if (T) return T;
+  const f = q => { if (q >= 1) return 0; const u = (q - h) / (1 - h); return u <= 0 ? 1 : falloff(u, kind); };
+  const NS = 128, K = new Float64Array(NS), L = (i, e) => 2 * (Math.sqrt(Math.max(0, ((i + 1) / NS) ** 2 - e * e)) - Math.sqrt(Math.max(0, (i / NS) ** 2 - e * e)));
+  for (let j = NS - 1; j >= 0; j--) {               // shell j: what the line through it needs beyond the shells outside it
+    const e = (j + 0.5) / NS; let sum = 0;
+    for (let i = j + 1; i < NS; i++) sum += K[i] * L(i, e);
+    K[j] = Math.max(0, (f(e) - sum) / L(j, e));
+  }
+  const k = q => q >= 1 ? 0 : K[(q * NS) | 0];
+  const NE = 64, NV = 256, N = NV + 1, g = new Float32Array((NE + 1) * N);
+  for (let i = 0; i <= NE; i++) {
+    const e = i / NE; let sum = 0;
+    for (let j = 1; j <= NV; j++) {
+      for (let m = 0; m < 4; m++) { const v = -1 + (j - 1 + (m + 0.5) / 4) * 2 / NV; sum += k(Math.hypot(e, v)) * 0.5 / NV; }
+      g[i * N + j] = sum;
+    }
+  }
+  const norm = g[NV];                               // (one whole line through the middle = 1)
+  for (let m = 0; m < g.length; m++) g[m] /= norm;
+  sprayTables.set(key, T = { g, NE, NV, N });
+  if (sprayTables.size > 16) sprayTables.delete(sprayTables.keys().next().value);
+  return T;
 }
-function walkTo(x, y, p) {                 // stamp dabs along a straight piece, carrying spacing over
+function spraySeg(st, A, B) {
+  const big = Math.min(A.r, B.r);
+  if (big >= 40) return spraySegCoarse(st, A, B, big >= 120 ? 4 : 2);
+  const S = st.sh, W = S.w, H = S.h, den = S.den, { g, NE, NV, N } = st.sprayT;
+  const dx = B.x - A.x, dy = B.y - A.y, len = Math.sqrt(dx * dx + dy * dy);
+  if (len < 1e-6) return;
+  const ux = dx / len, uy = dy / len, ar = A.r, dr = B.r - ar, av = A.v, dv = B.v - av, hv = NV / 2, invLen = 1 / len, invR = 1 / ar;
+  const R = Math.max(ar, B.r) + 1;
+  const y0 = Math.max(0, Math.floor(Math.min(A.y, B.y) - R)), y1 = Math.min(H - 1, Math.floor(Math.max(A.y, B.y) + R));
+  let bx0 = W, bx1 = -1, by0 = H, by1 = -1;
+  for (let py = y0; py <= y1; py++) {
+    const ry = py + 0.5 - A.y, qy = py + 0.5 - B.y;
+    let lo = Infinity, hi = -Infinity, q = R * R - qy * qy;  // this row's x range: both round ends and the band between
+    if (q >= 0) { q = Math.sqrt(q); lo = B.x - q; hi = B.x + q; }
+    q = R * R - ry * ry; if (q >= 0) { q = Math.sqrt(q); if (A.x - q < lo) lo = A.x - q; if (A.x + q > hi) hi = A.x + q; }
+    const e0 = ry * ux, t0 = ry * uy;
+    let b0 = -Infinity, b1 = Infinity;
+    if (uy > 1e-9 || uy < -1e-9) { let u = (e0 - R) / uy, v = (e0 + R) / uy; if (u > v) { const w = u; u = v; v = w; } b0 = A.x + u; b1 = A.x + v; }
+    else if (e0 > R || e0 < -R) b1 = -Infinity;
+    if (ux > 1e-9 || ux < -1e-9) { let u = -t0 / ux, v = (len - t0) / ux; if (u > v) { const w = u; u = v; v = w; } if (A.x + u > b0) b0 = A.x + u; if (A.x + v < b1) b1 = A.x + v; }
+    else if (t0 < 0 || t0 > len) b1 = -Infinity;
+    if (b1 >= b0) { if (b0 < lo) lo = b0; if (b1 > hi) hi = b1; }
+    const xs = Math.max(0, Math.ceil(lo - 0.5)), xe = Math.min(W - 1, Math.floor(hi - 0.5));
+    if (xe < xs) continue;
+    const row = py * W, rx0 = xs + 0.5 - A.x;
+    let along = rx0 * ux + t0, across = e0 - rx0 * uy, any = false;
+    for (let px = xs; px <= xe; px++, along += ux, across -= uy) {
+      let t = along * invLen; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const r = dr === 0 ? ar : ar + dr * t, ir = dr === 0 ? invR : 1 / r, e = across < 0 ? -across : across;
+      if (e >= r) continue;
+      let v0 = -along * ir, v1 = (len - along) * ir;          // the piece, in radii from the pixel's foot on it
+      if (v1 <= -1 || v0 >= 1) continue;
+      const rowG = (e * ir * NE + 0.5 | 0) * N;
+      let G0 = 0, G1 = g[rowG + NV];
+      if (v0 > -1) { v0 = (v0 + 1) * hv; const j = v0 | 0; G0 = g[rowG + j] + (g[rowG + j + 1] - g[rowG + j]) * (v0 - j); }
+      if (v1 < 1) { v1 = (v1 + 1) * hv; const j = v1 | 0; G1 = g[rowG + j] + (g[rowG + j + 1] - g[rowG + j]) * (v1 - j); }
+      const add = (dv === 0 ? av : av + dv * t) * (G1 - G0);
+      if (add <= 0) continue;
+      den[row + px] += add; any = true;
+    }
+    if (any) { if (xs < bx0) bx0 = xs; if (xe > bx1) bx1 = xe; if (py < by0) by0 = py; by1 = py; }
+  }
+  shapeGrow(st, bx0, by0, bx1, by1);
+}
+// Big soft brushes: the same paint, worked out every k pixels and filled in between (bilinear). At these sizes
+// it changes so gradually that the in-between values are the same to well under one level of 255, and a
+// 500 px brush needs a sixteenth of the work.
+let sprayGrid = new Float32Array(4096);
+function spraySegCoarse(st, A, B, k) {
+  const S = st.sh, W = S.w, H = S.h, den = S.den, { g, NE, NV, N } = st.sprayT;
+  const dx = B.x - A.x, dy = B.y - A.y, len = Math.sqrt(dx * dx + dy * dy);
+  if (len < 1e-6) return;
+  const ux = dx / len, uy = dy / len, ar = A.r, dr = B.r - ar, av = A.v, dv = B.v - av, hv = NV / 2, invLen = 1 / len, invR = 1 / ar;
+  const R = Math.max(ar, B.r) + 1;
+  const x0 = Math.max(0, Math.floor(Math.min(A.x, B.x) - R)), x1 = Math.min(W - 1, Math.ceil(Math.max(A.x, B.x) + R));
+  const y0 = Math.max(0, Math.floor(Math.min(A.y, B.y) - R)), y1 = Math.min(H - 1, Math.ceil(Math.max(A.y, B.y) + R));
+  if (x1 < x0 || y1 < y0) return;
+  const nx = Math.floor((x1 - x0) / k) + 2, ny = Math.floor((y1 - y0) / k) + 2;
+  if (sprayGrid.length < nx * ny) sprayGrid = new Float32Array(nx * ny * 1.5 | 0);
+  const G = sprayGrid;
+  let any = false;
+  for (let j = 0; j < ny; j++) {                     // the paint at every k-th pixel (same sums as spraySeg)
+    const ry = y0 + j * k + 0.5 - A.y;
+    for (let i = 0; i < nx; i++) {
+      const rx = x0 + i * k + 0.5 - A.x, along = rx * ux + ry * uy, across = ry * ux - rx * uy;
+      let t = along * invLen; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const r = dr === 0 ? ar : ar + dr * t, ir = dr === 0 ? invR : 1 / r, e = across < 0 ? -across : across;
+      let add = 0;
+      if (e < r) {
+        let v0 = -along * ir, v1 = (len - along) * ir;
+        if (v1 > -1 && v0 < 1) {
+          const rowG = (e * ir * NE + 0.5 | 0) * N;
+          let G0 = 0, G1 = g[rowG + NV];
+          if (v0 > -1) { v0 = (v0 + 1) * hv; const q = v0 | 0; G0 = g[rowG + q] + (g[rowG + q + 1] - g[rowG + q]) * (v0 - q); }
+          if (v1 < 1) { v1 = (v1 + 1) * hv; const q = v1 | 0; G1 = g[rowG + q] + (g[rowG + q + 1] - g[rowG + q]) * (v1 - q); }
+          add = (dv === 0 ? av : av + dv * t) * (G1 - G0);
+          if (add > 0) any = true; else add = 0;
+        }
+      }
+      G[j * nx + i] = add;
+    }
+  }
+  if (!any) return;
+  const ik = 1 / k;
+  let bx0 = W, bx1 = -1, by0 = H, by1 = -1;
+  for (let py = y0; py <= y1; py++) {                // everything in between: bilinear from the four around it
+    const fy = (py - y0) * ik, j = fy | 0, wy = fy - j, r0 = j * nx, r1 = r0 + nx, row = py * W;
+    let rowAny = false;
+    for (let px = x0; px <= x1; px++) {
+      const fx = (px - x0) * ik, i = fx | 0, wx = fx - i;
+      const a = G[r0 + i], b = G[r0 + i + 1], c = G[r1 + i], d = G[r1 + i + 1];
+      if (a === 0 && b === 0 && c === 0 && d === 0) continue;
+      const top = a + (b - a) * wx, add = top + (c + (d - c) * wx - top) * wy;
+      if (add <= 0) continue;
+      den[row + px] += add; rowAny = true;
+      if (px < bx0) bx0 = px; if (px > bx1) bx1 = px;
+    }
+    if (rowAny) { if (py < by0) by0 = py; by1 = py; }
+  }
+  shapeGrow(st, bx0, by0, bx1, by1);
+}
+function sprayDot(st, A, k) {                          // a tap: one round dot of spray (k: its share)
+  const S = st.sh, W = S.w, H = S.h, den = S.den, qlut = st.qlut, r = A.r, r2 = r * r, c = A.v * k;
+  const x0 = Math.max(0, Math.floor(A.x - r)), x1 = Math.min(W - 1, Math.floor(A.x + r)), y0 = Math.max(0, Math.floor(A.y - r)), y1 = Math.min(H - 1, Math.floor(A.y + r));
+  for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
+    const ex = px + 0.5 - A.x, ey = py + 0.5 - A.y, d2 = ex * ex + ey * ey;
+    if (d2 < r2) den[py * W + px] += c * qlut[(d2 / r2 * 4096) | 0];
+  }
+  shapeGrow(st, x0, y0, x1, y1);
+}
+function shapeGrow(st, x0, y0, x1, y1) {            // pixels x0…x1, y0…y1 changed: grow the stroke's box and this frame's
+  if (x1 < x0) return;
+  for (const b of [st.bb, st.dirty]) {
+    if (x0 < b.x0) b.x0 = x0; if (y0 < b.y0) b.y0 = y0;
+    if (x1 + 1 > b.x1) b.x1 = x1 + 1; if (y1 + 1 > b.y1) b.y1 = y1 + 1;
+  }
+}
+const airAlpha = (() => { const t = new Uint8Array(4097); for (let i = 0; i <= 4096; i++) t[i] = Math.round((1 - Math.exp(-i / 512)) * 255); return t; })();   // density 0…8 → alpha
+function shapeOut(st, r) {                          // write rect r of the stroke buffer from the per-pixel state
+  const S = st.sh;
+  if (!shapeImg || shapeImg.width < r.w || shapeImg.height < r.h) {
+    shapeImg = bctx.createImageData(Math.max(r.w, shapeImg ? shapeImg.width : 0), Math.max(r.h, shapeImg ? shapeImg.height : 0));
+    shapeImg.u32 = new Uint32Array(shapeImg.data.buffer);   // whole pixels at once (bytes R, G, B, A: little-endian, as on every phone and PC)
+  }
+  const d = shapeImg.u32, stride = shapeImg.width, cur = S.cur, acc = S.acc;
+  if (st.spray) {                                   // spray: alpha 1 − e^−density
+    const den = S.den, rgb = st.rgb[2] << 16 | st.rgb[1] << 8 | st.rgb[0];
+    for (let y = 0; y < r.h; y++) {
+      let i = (r.y + y) * S.w + r.x, o = y * stride;
+      for (let x = 0; x < r.w; x++, i++, o++) { const D = den[i]; d[o] = D <= 0 ? 0 : ((D >= 8 ? 255 : airAlpha[(D * 512) | 0]) << 24 | rgb) >>> 0; }
+    }
+  } else if (st.pencil) {                                  // red = graphite (all passes added), green = opacity, on black
+    const op = S.op;
+    for (let y = 0; y < r.h; y++) {
+      let i = (r.y + y) * S.w + r.x, o = y * stride;
+      for (let x = 0; x < r.w; x++, i++, o++) { const m = acc[i] + cur[i]; d[o] = (0xff000000 | op[i] << 8 | (m > 255 ? 255 : m)) >>> 0; }
+    }
+  } else {                                          // the stroke colour at 1 − (1 − earlier passes)(1 − this pass)
+    const [cr, cg, cb] = st.rgb, rgb = cb << 16 | cg << 8 | cr;
+    for (let y = 0; y < r.h; y++) {
+      let i = (r.y + y) * S.w + r.x, o = y * stride;
+      for (let x = 0; x < r.w; x++, i++, o++) {
+        const c = cur[i], a = acc[i];
+        d[o] = c === 0 && a === 0 ? 0 : ((255 - (((255 - a) * (255 - c) + 127) / 255 | 0)) << 24 | rgb) >>> 0;
+      }
+    }
+  }
+  bctx.putImageData(shapeImg, r.x, r.y, 0, 0, r.w, r.h);
+}
+function walkTo(x, y, p) {                 // follow a straight piece: the stroke shape, or fill dabs at the spacing
   const st = stroke, L = st.last, dx = x - L.x, dy = y - L.y, d = Math.hypot(dx, dy);
   if (d < 1e-6) { L.p = p; return; }
+  if (st.sh) return shapeTo(st, x, y, p);
   let gone = 0;
   while (gone + st.toNext <= d) {
     gone += st.toNext;
@@ -1106,7 +1395,7 @@ function pushPoint(pt) {
   if (P.length) { const q = P[P.length - 1]; if (Math.hypot(pt.x - q.x, pt.y - q.y) < st.minD) { q.p = pt.p; return; } }
   P.push(pt);
   const n = P.length;
-  if (n === 1) { st.last = { ...pt }; dab(pt.x, pt.y, pt.p); st.toNext = spacingAt(pt.p); return; }
+  if (n === 1) { st.last = { ...pt }; if (st.sh) shapeStart(st, pt); else { dab(pt.x, pt.y, pt.p); st.toNext = spacingAt(pt.p); } return; }
   const a = P[n - 2], b = P[n - 1];
   curveTo(a, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, p: (a.p + b.p) / 2 });
   if (P.length > 8) P.splice(0, P.length - 4);
@@ -1513,8 +1802,9 @@ function retaperStroke(st) {
     bctx.save(); bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1;
     if (st.mask) { bctx.fillStyle = '#000'; bctx.fillRect(old.x, old.y, old.w, old.h); } else bctx.clearRect(old.x, old.y, old.w, old.h);
     bctx.restore();
+    if (st.sh) shapeClear(st.sh, st.bb);
   }
-  Object.assign(st, { pts: [], sm: null, raw: null, last: null, toNext: 0 });
+  Object.assign(st, { pts: [], sm: null, raw: null, last: null, toNext: 0, arc: 0, seg: null });
   for (let i = 0; i < R.length; i += 3) addRaw(R[i], R[i + 1], taperAt(R[i + 2], L) * taperAt(total - R[i + 2], L));
   if (old) markBB(st.dirty, old);                // the old stroke's area is redrawn from the snapshot too
 }
@@ -1531,9 +1821,9 @@ function beginStroke(e, t) {
   const kind = t === 'brush' ? brushKind : t, pencil = kind === 'pencil', fillB = kind === 'fill';
   const ts = tools[kind];
   const ref = fillB ? getFillRef(ts.ref) : null;       // what the fill brush looks at, before anything changes
-  ensureSprite(t, ts, kind);
   snapCtx.globalCompositeOperation = 'copy'; snapCtx.drawImage(L.canvas, 0, 0); snapCtx.globalCompositeOperation = 'source-over';
-  // (only the pencil and the fill brush use a grey mask buffer now; the other brushes build up colour directly)
+  // (the pencil's stroke buffer is red/green on black, the fill brush's with Pressure → opacity a grey mask;
+  // the other brushes write their colour straight into it, with Opacity already in)
   const pop = prefs.pOp && fillB, mask = pencil || pop, build = !pencil && !fillB, col = t === 'eraser' ? '#000' : colorHex();
   bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1;
   if (mask) { bctx.fillStyle = '#000'; bctx.fillRect(0, 0, doc.w, doc.h); bctx.globalCompositeOperation = 'lighten'; }
@@ -1542,7 +1832,7 @@ function beginStroke(e, t) {
              minD: 0.4 / V.s, bb: emptyBB(), dirty: emptyBB(), id: e.pointerId, ptype: e.pointerType, sx: e.clientX, sy: e.clientY,
              pixel: kind === 'ink' && ts.hardness >= 0.995,
              taper: e.pointerType === 'touch' && prefs.fingerTaper > 0 && !fillB ? prefs.fingerTaper * 160 / V.s : 0, dist: 0, tl: null, rec: [] };
-  if (fillB) stroke.fill = makeFill(ref, ts, col, doc.w, doc.h, mask);
+  if (fillB) stroke.fill = makeFill(ref, ts, col, doc.w, doc.h, mask); else shapeBegin(stroke);
   if (t === 'brush') addRecent(colorHex());
   uiFadeStart();
   strokeInput(e);
@@ -1551,9 +1841,12 @@ function beginStroke(e, t) {
 function flushStroke() {
   const st = stroke;
   if (st.fill) runFill(st, st.ending);
+  const t0 = st.sh ? now() : 0;
+  if (st.sh) { shapeFlush(st); if (st.ending) shapeEnd(st); }
   const r = clampBB(st.dirty);
   st.dirty = emptyBB();
   if (!r) return;
+  if (st.sh) shapeOut(st, r);
   let src = buf;
   if (st.mask || sel.active) {                // build the stroke's paint for this rect in tmp
     src = tmp;
@@ -1581,11 +1874,12 @@ function flushStroke() {
   c.save();
   c.clearRect(r.x, r.y, r.w, r.h);
   c.drawImage(snap, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
-  c.globalAlpha = st.build ? 1 : st.ts.opacity;      // (building brushes put Opacity into each dab instead)
+  c.globalAlpha = st.build ? 1 : st.ts.opacity;      // (inking brush, airbrush and eraser have Opacity in the shape already)
   c.globalCompositeOperation = st.t === 'eraser' ? 'destination-out' : st.L.alock ? 'source-atop' : 'source-over';
   c.drawImage(src, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
   c.restore();
   if (st.id >= 0) markDamage(r); else needRender = true;   // (id -1: the brush settings test stroke)
+  if (st.sh) shapeTimed(st, now() - t0);
 }
 function markDamage(r) {                     // only this doc-space box changed: redraw just that part of the screen
   if (!damage) damage = { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
@@ -1652,12 +1946,12 @@ function renderSample() {
     if (t === 'eraser') { Lc.fillStyle = '#8b909a'; Lc.fillRect(0, 0, W, H); }   // the eraser rubs out a grey band
     snapCtx.globalCompositeOperation = 'copy'; snapCtx.drawImage(S.L, 0, 0); snapCtx.globalCompositeOperation = 'source-over';
     const pencil = kind === 'pencil', fillK = kind === 'fill', pop = prefs.pOp && fillK, mask = pencil || pop, build = !pencil && !fillK, col = t === 'eraser' ? '#000' : colorHex();
-    ensureSprite(t, ts, kind);
     bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1;
     if (mask) { bctx.fillStyle = '#000'; bctx.fillRect(0, 0, W, H); bctx.globalCompositeOperation = 'lighten'; }
     else { bctx.clearRect(0, 0, W, H); bctx.fillStyle = col; }
     stroke = { L: { ctx: Lc, canvas: S.L }, t, ts, pop, pencil, mask, build, air: kind === 'air', col, hard: ts.hardness >= 0.99, pts: [], sm: null, raw: null,
                last: null, toNext: 0, minD: 0.4, bb: emptyBB(), dirty: emptyBB(), id: -1, pixel: kind === 'ink' && ts.hardness >= 0.995 };
+    if (!fillK) shapeBegin(stroke);
     const pad = ts.size * 0.6 + 8, amp = Math.max(0, H / 2 - pad) * 0.8, n = 160;
     if (fillK) {                                 // an outline (and a ring inside it) for the fill to stop at
       const lc = (S.lines ||= makeCanvas(W, H)), lx = lc.getContext('2d');
@@ -1676,7 +1970,7 @@ function renderSample() {
     }
     const st = stroke;
     if (st.raw && st.pts.length) { pushPoint({ ...st.raw }); const q = st.pts[st.pts.length - 1]; walkTo(q.x, q.y, q.p); }
-    flushStroke();
+    st.ending = true; flushStroke();
   } finally {
     stroke = null;
     doc.w = saved.w; doc.h = saved.h; sel.active = saved.selActive;
@@ -2730,7 +3024,6 @@ function setBrushKind(k) {
   if (paintTool !== 'eraser') paintTool = k;
   const b = document.querySelector('.tool[data-tool="brush"]');
   b.innerHTML = BRUSH_ICONS[k]; b.title = { ink: 'Inking brush (B)', air: 'Airbrush (A)', pencil: 'Pencil (P)', fill: 'Fill brush (F)' }[k];
-  spriteKey = '';
   if (k !== 'fill') dropFillRef(); else fillRefSoon();
   syncSliders(); showSettings(); savePrefs(); needRender = true;
 }
@@ -2760,7 +3053,7 @@ function syncSliders() { $('#vsSize').classList.toggle('hide', paintTool === 'bu
 function bindRange(id, out, get, set, fmt) {
   const r = $(id), o = $(out);
   r.sync = () => { r.value = get(); o.textContent = fmt(r.value); };
-  r.oninput = () => { set(+r.value); o.textContent = fmt(r.value); spriteKey = ''; savePrefs(); queueSample(); };
+  r.oninput = () => { set(+r.value); o.textContent = fmt(r.value); savePrefs(); queueSample(); };
   return r;
 }
 const pct = v => v + '%';
@@ -2879,6 +3172,7 @@ function syncBrushPanel() {
   $('#cPen').checked = prefs.penPressure !== false; $('#pressRows').classList.toggle('dim', prefs.penPressure === false);
   $('#fillRows').style.display = paintTool === 'fill' ? '' : 'none';
   $('#rowHard').style.display = $('#rowFlow').style.display = paintTool === 'fill' ? 'none' : '';
+  $('#rowSpace').style.display = paintTool === 'fill' ? '' : 'none';   // (the other brushes draw one continuous shape)
   document.querySelectorAll('#fillRef button').forEach(b => b.classList.toggle('on', b.dataset.v === tools.fill.ref));
   $('#brushKind').style.display = paintTool === 'eraser' ? 'none' : '';
   document.querySelectorAll('#brushKind button').forEach(b => b.classList.toggle('on', b.dataset.k === brushKind));
@@ -2942,7 +3236,7 @@ const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 let prefsT = 0;
 function setColor(c, keepHue) {
   if (keepHue && (c.s === 0 || c.v === 0)) c.h = color.h;   // greys keep the current hue in the picker
-  color = c; spriteKey = ''; syncColorUI(); queueSample();
+  color = c; syncColorUI(); queueSample();
   clearTimeout(prefsT); prefsT = setTimeout(savePrefs, 500);
 }
 function addRecent(hex) {
