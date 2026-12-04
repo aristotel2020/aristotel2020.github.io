@@ -258,7 +258,7 @@
   </div>
   <div class="row" id="rowHard"><label>Hardness</label><input type="range" id="rHard" min="0" max="100"><output id="oHard"></output></div>
   <div class="row" id="rowFlow"><label>Flow</label><input type="range" id="rFlow" min="1" max="100"><output id="oFlow"></output></div>
-  <div class="row"><label>Spacing</label><input type="range" id="rSpace" min="2" max="60"><output id="oSpace"></output></div>
+  <div class="row" id="rowSpace"><label>Spacing</label><input type="range" id="rSpace" min="2" max="60"><output id="oSpace"></output></div>
   <div class="hint" id="directHint" style="margin:-4px 0 8px"></div>
   <h3 style="margin-top:16px">Stroke (all tools)</h3>
   <div class="row"><label>Smoothing</label><input type="range" id="rSmooth" min="0" max="100"><output id="oSmooth"></output></div>
@@ -367,7 +367,7 @@
     <li><b>Brushes build up</b> like paint: going over the same spot again, even within one stroke, makes it stronger. One pass gives the Opacity you set (times Flow and, if switched on, pressure). The eraser works the same way.</li>
     <li><b>Inking brush</b> (B): crisp lines; at 100% hardness the edges are pixel-hard, with no smoothing at all. <b>Airbrush</b> (A): a very soft, fuzzy spray that builds up as you go over it.</li>
     <li><b>Pencil</b>: tap the brush button again and pick Pencil. It has paper grain. Going over a line again builds it up, like real graphite. Turn on Pressure → density to press lightly for a grainy line and harder to fill it in; with it off, the line is even and Density sets how grainy it is.</li>
-    <li><b>Smudge</b> (brush settings, or R): drags the paint under it along with the pen, like a finger in wet paint. <b>Blur brush</b> (U): softens what is under it, a little more with every pass. Both have the airbrush's soft edge (Hardness firms it up), work on the layer you are on, and keep to the selection; with alpha lock on they only mix colours. The side slider becomes <b>STR</b> (Strength): how far the smudge carries paint, or how much one pass blurs. Pressure → opacity makes it follow pen pressure.</li>
+    <li><b>Smudge</b> (brush settings, or R): drags the paint under it along with the pen, like a finger in wet paint. <b>Blur brush</b> (U): softens what is under it, a little more with every pass; colours blend, and paint bleeds out into empty areas instead of fading. Both have the airbrush's soft edge (Hardness firms it up), work on the layer you are on, and keep to the selection; with alpha lock on they only mix colours. The side slider becomes <b>STR</b> (Strength): how far the smudge carries paint, or how much one pass blurs. Pressure → opacity makes it follow pen pressure.</li>
     <li><b>Alpha lock</b> (layers panel, or /): you can only paint over what is already on the layer; transparent areas stay transparent and edges keep their softness. Great for shading inside a shape. The eraser does nothing on a locked layer.</li>
     <li><b>Fill brush</b> (brush settings, or F): colours like a paint bucket, but only inside the brush circle: from the middle of the brush out to the nearest line, never past it. Drag it around inside your line art. It reads the lines from all layers, or from the other layers only. Tolerance sets how different a colour must be to count as a line; Grow tucks the colour under the lines' soft edges.</li>
     <li><b>Brush settings</b>: tap the active brush or eraser button again. A test stroke at the top shows what the brush will paint.</li>
@@ -860,8 +860,13 @@ function pressureCurve(p) {
 let lastPenPressure = -1;
 function radiusAt(p) { return stroke.ts.size / 2 * (prefs.pSize ? prefs.pMin + (1 - prefs.pMin) * p : 1); }
 function spacingAt(p) {
-  const st = stroke;
-  return st.direct ? Math.max(3, radiusAt(p) * 2 * st.ts.spacing) * st.stepMul : Math.max(0.35, radiusAt(p) * 2 * st.ts.spacing);
+  const st = stroke, r = radiusAt(p);
+  if (!st.direct) return Math.max(0.35, r * 2 * st.ts.spacing);
+  // GPU path. Blur: many small blurs (see directMix), 2.5–8 px apart (closer for tiny tips). Smudge: as set.
+  // Either may space out up to 2× if frames come late (directPace); the dabs still overlap enough not to ripple,
+  // and the blur amount and smudge drag per distance don't depend on the spacing.
+  if (st.gpu) return (st.smudge ? Math.max(Math.min(2, r * 0.4), r * 2 * st.ts.spacing) : Math.max(1, Math.min(r * 0.5, clamp(r * 0.04, 2.5, 8)))) * st.stepMul;
+  return Math.max(3, r * 2 * st.ts.spacing) * st.stepMul;
 }
 
 function dab(x, y, p) {
@@ -887,6 +892,7 @@ function dab(x, y, p) {
     // which keeps its strongest value ('lighten'), so one stroke stays even in strength.
     const dep = (st.ts.pDensity ? p : 1) * (st.ts.density ?? 1) * 0.62 * 1.2;   // (1.2: soft dab edges add less than the count says)
     const n = 2 * r / spacingAt(p) * (st.hard ? 1 : 0.5 + st.ts.hardness / 2);   // dabs over a point in one pass
+    if (st.pg) { st.pg.q.push(x, y, r, clamp(a * dep / Math.max(1, n), 0, 1), a, Math.round(q(prefs.pOp ? p : 1) * 255) / 255); dabBox(st, x, y, r); return; }
     bctx.globalCompositeOperation = 'lighter'; bctx.globalAlpha = clamp(a * dep / Math.max(1, n), 0, 1);
     if (st.hard) { bctx.fillStyle = '#f00'; bctx.beginPath(); bctx.arc(x, y, r, 0, TAU); bctx.fill(); }
     else bctx.drawImage(chanSprite(0, 1, st.ts.hardness), x - r, y - r, r * 2, r * 2);
@@ -932,9 +938,9 @@ function buildAlpha(st, k, r, p) {
 //    (the rest carries over to the next dab), so dragged paint stays crisp instead of blurring dab by dab.
 //  - Blur: a Gaussian-blurred copy (blur radius a quarter of the tip's). It builds up like the airbrush: one
 //    pass blurs by the Strength amount, whatever the Spacing, and each further pass, even within the same
-//    stroke, blurs more.
+//    stroke, blurs more. On the GPU path (normally) paint spreads instead of thinning out: see DG_BMIX.
 // The mix is layer·(1 − m) + source·m in premultiplied colour ('destination-out', then 'lighter'), so
-// transparency moves too: paint can be pulled out into empty areas, and empty areas thin it out. With alpha
+// transparency moves too: smudging can pull paint out into empty areas, and empty areas thin it out. With alpha
 // lock only the colours mix ('source-atop'). A selection limits the tip like any brush.
 // The mixing happens in half floats where the browser can, and the result goes back onto the layer in one
 // copy, so the layer is rounded to 8 bits once per dab, to the nearest value. (Mixing on the 8-bit layer itself
@@ -964,19 +970,24 @@ function copyClamped(c, src, sx, sy, w, h, dx, dy) {
 // Every smudge / blur dab reads the layer it is about to change, which makes the browser hand its queued
 // drawing to the GPU right then; that costs about the same at any tip size (~0.25 ms on a desktop PC), so
 // small tips, which need many dabs, are the expensive ones. To keep the pen smooth, the dabs spread further
-// apart (up to 6×) when a frame's dabs take over DIRECT_BUDGET ms or frames start coming late, and close up
+// apart (up to 3×) when a frame's dabs take over DIRECT_BUDGET ms or frames start coming late, and close up
 // again once frames are on time (blur still blurs the same amount per pass; smudge drags about the same).
+// (That is the fallback now. With WebGL2 the GPU path below does the dabs; they spread out at most 2×, and only
+// when frames come late, which the GPU's dabs stay smooth through.)
 const DIRECT_BUDGET = 4;                         // ms of dabs per frame
 let frameIv = 1000 / 60, lastFrameTs = 0;        // the display's frame interval (learned between strokes)
 function directPace(st, dt) {                    // once per frame during a smudge / blur stroke
-  if (dt > frameIv * 1.5 && dt < 250) st.stepMul = Math.min(6, st.stepMul * 1.2);
+  if (dt > frameIv * 1.5 && dt < 250) st.stepMul = Math.min(st.gpu ? 2 : 3, st.stepMul * 1.2);
   else if (dt < frameIv * 1.25 && st.frameMs < DIRECT_BUDGET / 3) st.stepMul = Math.max(1, st.stepMul / 1.05);
   st.frameMs = 0;
 }
 function directDab(st, x, y, r, p) {
+  if (st.gpu === undefined) st.gpu = dgStart(st);           // (first dab of the stroke)
+  if (st.gpu && DG.ok === false) st.gpu = null;             // the GPU went away mid-stroke: carry on on the canvas
+  if (st.gpu) return directMix(st, x, y, r, p);
   const t0 = performance.now(), changed = directMix(st, x, y, r, p);
   if (changed && st.id >= 0 && (st.frameMs += performance.now() - t0) > DIRECT_BUDGET) {
-    st.stepMul = Math.min(6, st.stepMul * 1.25); st.frameMs = DIRECT_BUDGET / 2;
+    st.stepMul = Math.min(3, st.stepMul * 1.25); st.frameMs = DIRECT_BUDGET / 2;
   }
   return changed;
 }
@@ -995,11 +1006,22 @@ function directMix(st, x, y, r, p) {           // → true if the layer changed
     // m / (1 − m) tip radii further on. m = 2k / (1 + k) makes that k / (1 − k) tip widths: Strength 50% drags
     // paint about one tip width, 80% four, 100% for good.
     m = 2 * k / (1 + k);
+  } else if (st.gpu) {
+    // Blur on the GPU: many small true blurs that add up. (One big blur mixed in partway, as below, leaves the
+    // sharp picture showing through, only fainter: it looked like rubbing paint out rather than softening it.)
+    // One pass over a point blurs by k × a quarter of the tip radius (as variance: shared out over the n dabs
+    // that cover it, as in buildAlpha): each dab blurs by sd and mixes in m, about half at the tip's core.
+    const h = st.ts.hardness, n = Math.max(1, 2 * r / spacingAt(p) * (h + (1 - h) * 0.375)), S2 = (k * r * 0.25) ** 2;
+    let sd = Math.sqrt(S2 / (n * 0.5)); m = 0.5;
+    if (sd < 0.6) { sd = 0.6; m = S2 / (n * 0.36); }
+    else if (sd > r * 0.25) { sd = r * 0.25; m = Math.min(1, S2 / (n * sd * sd)); }
+    return m >= 0.004 && dgBlur(st.gpu, st.L.alock, x, y, r, m, sd);
   } else {                                       // as in buildAlpha: the n dabs over a point add up to one pass
     const h = st.ts.hardness, n = Math.max(1, 2 * r / spacingAt(p) * (h + (1 - h) * 0.375));
     m = 1 - Math.pow(1 - Math.min(k, 0.95), 1 / n);
   }
   if (m < 0.004) return false;
+  if (st.gpu) return dgSmudge(st.gpu, st.L.alock, x, y, r, m, ox, oy);   // (blur on the GPU returned above)
   const X0 = Math.floor(x - r), Y0 = Math.floor(y - r), w = Math.ceil(x + r) - X0, h = Math.ceil(y + r) - Y0;
   roomFor(dirM, w, h); roomFor(dirC, w, h);
   dmx.globalCompositeOperation = 'source-over'; dmx.clearRect(0, 0, w, h);
@@ -1052,6 +1074,460 @@ function directMix(st, x, y, r, p) {           // → true if the layer changed
   c.clearRect(X0, Y0, w, h); c.drawImage(dirR, 0, 0, w, h, X0, Y0, w, h);
   c.restore();
   return true;
+}
+// ---------------------------------------------------------------- smudge & blur on the GPU (WebGL2)
+// Every smudge / blur dab reads the layer it is changing. On the 2D canvas that read makes the browser hand all its
+// queued drawing to the GPU at every dab, and on a tablet that was slow enough that the dabs had to be spread apart,
+// which left rippled streaks. So where WebGL2 is available a stroke works on a GPU copy of the layer instead: the
+// layer goes over once at pen-down, each dab is a few small GPU passes with no waiting, and once a frame the changed
+// rectangle is copied back onto the layer. The copy has 8 bits per channel like the layer; every mixed pixel is
+// rounded up or down at random, in proportion, so working over one spot many times never drifts its colour one way.
+// (Without WebGL2 the 2D canvas path above is used.)
+const DG = { ok: null }, BLUR_THIN = 0.25;
+const DG_VS = `#version 300 es
+void main() { gl_Position = vec4(float((gl_VertexID & 1) << 2) - 1.0, float((gl_VertexID & 2) << 1) - 1.0, 0.0, 1.0); }`;
+const DG_HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D A, Sel, Tip;   // the layer (premultiplied; texel row = document row), the selection, the tip sprite
+uniform ivec2 uDoc, uO;          // document size; where this pass's rectangle starts in the document
+uniform vec2 uC;
+uniform float uR, uM;            // dab centre and radius; how much it mixes
+uniform int uSel, uLock;
+uniform uint uSeed;
+out vec4 o;
+vec4 at(ivec2 p) { return texelFetch(A, clamp(p, ivec2(0), uDoc - 1), 0); }   // (outside the document: its edge pixels)
+float tip(ivec2 p) {
+  vec2 uv = (vec2(p) + 0.5 - uC + uR) / (2.0 * uR);
+  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return 0.0;
+  float t = texture(Tip, uv).a;
+  return uSel == 1 ? t * texelFetch(Sel, p, 0).r : t;
+}
+float rnd(ivec2 p) {
+  uint h = uint(p.x) * 0x27d4eb2du ^ uint(p.y) * 0x165667b1u ^ uSeed;
+  h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15;
+  return float(h >> 8) * (1.0 / 16777216.0);
+}
+vec4 settle(ivec2 p, vec4 cur, vec4 v) {   // alpha lock keeps the alpha; then 8 bits, rounded at random, colour <= alpha
+  if (uLock == 1) v = vec4(v.a > 1e-6 ? v.rgb * (cur.a / v.a) : cur.rgb, cur.a);
+  vec4 y = clamp(v, 0.0, 1.0) * 255.0, n = round(y);
+  vec4 q = mix(floor(y + rnd(p)), n, lessThan(abs(y - n), vec4(1e-3)));   // (a value already on a level stays put)
+  q.rgb = min(q.rgb, q.a);
+  return q / 255.0;
+}
+`;
+// Smudge: the dab's drag (whole pixels) in K sub-steps, each mixing in mt of the paint one sub-step back, so paint
+// from j sub-steps back gets the binomial weight C(K, j) mt^j (1 - mt)^(K - j) (worked out in logs: no underflow).
+const DG_SMUDGE = `
+uniform ivec2 uD;
+uniform int uK;
+void main() {
+  ivec2 p = uO + ivec2(gl_FragCoord.xy);
+  vec4 cur = at(p);
+  float mt = min(uM * tip(p), 0.99999);
+  if (mt < 1e-4) { o = cur; return; }
+  float K = float(uK), l1 = log(mt), l0 = log(1.0 - mt), lc = 0.0, ws = 0.0;
+  vec4 s = vec4(0.0);
+  for (int j = 0; j <= 64; j++) {
+    float fj = float(j), w = exp(lc + fj * l1 + (K - fj) * l0);
+    s += w * at(p - ivec2(round(vec2(uD) * fj / K))); ws += w;
+    if (j >= uK) break;
+    lc += log((K - fj) / (fj + 1.0));
+  }
+  o = settle(p, cur, s / ws);   // (normalised: the weights' float sum is a hair off 1, which would drift flat colour)
+}`;
+// Blur, 1: the area around the dab, averaged down by uF (big tips blur on a coarser grid; it is smooth anyway).
+const DG_DOWN = `
+uniform ivec2 uCO;
+uniform int uF;
+void main() {
+  ivec2 b = (uCO + ivec2(gl_FragCoord.xy)) * uF;
+  vec4 s = vec4(0.0);
+  for (int y = 0; y < 64; y++) { if (y >= uF) break;
+    for (int x = 0; x < 64; x++) { if (x >= uF) break; s += at(b + ivec2(x, y)); } }
+  o = s / float(uF * uF);
+}`;
+// Blur, 2 and 3: Gaussian along x, then along y. (Fine grid: x straight from the layer, and y in the mix.)
+const DG_BLUR = `
+uniform sampler2D Src;
+uniform ivec2 uDir, uLim, uCO;
+uniform float uSig;
+uniform int uN, uFromA;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 s = vec4(0.0); float ws = 0.0;
+  for (int i = 0; i <= 128; i++) {
+    if (i > 2 * uN) break;
+    float d = float(i - uN), w = exp(-d * d / (2.0 * uSig * uSig));
+    ivec2 q = p + uDir * (i - uN);
+    s += w * (uFromA == 1 ? at(uCO + q) : texelFetch(Src, clamp(q, ivec2(0), uLim - 1), 0)); ws += w;
+  }
+  o = s / ws;
+}`;
+// Blur, 4: mix the layer with it. Paint spreads more than it thins: the colour becomes the blurred colour (each
+// colour counted by how much paint it has); where the blurred alpha is higher (around paint) the alpha rises to
+// it, and where it is lower (dense paint, a spot, the grains of a pencil line) it only comes down a quarter of the
+// way (BLUR_THIN). So colours blend and edges go soft, while paint bleeds out instead of fading. (On solid paint
+// it is just a blur.)
+const DG_BMIX = `
+uniform sampler2D T2;
+uniform ivec2 uCO, uLim;
+uniform int uF, uV, uN;
+uniform float uThin, uSig;
+vec4 t2(ivec2 q) { return texelFetch(T2, clamp(q, ivec2(0), uLim - 1), 0); }
+void main() {
+  ivec2 p = uO + ivec2(gl_FragCoord.xy);
+  vec4 cur = at(p);
+  float w = min(uM * tip(p), 1.0);
+  if (w < 1e-4) { o = cur; return; }
+  vec4 B = vec4(0.0);
+  if (uV == 1) {                         // fine grid: T2 is only blurred along x; the y blur happens here
+    float ws = 0.0;
+    for (int i = 0; i <= 128; i++) {
+      if (i > 2 * uN) break;
+      float d = float(i - uN), k = exp(-d * d / (2.0 * uSig * uSig));
+      B += k * t2(p - uCO + ivec2(0, i - uN)); ws += k;
+    }
+    B /= ws;
+  } else {                               // coarse grid: bilinear from it
+    vec2 q = (vec2(p) + 0.5) / float(uF) - vec2(uCO) - 0.5, f = fract(q);
+    ivec2 i = ivec2(floor(q));
+    B = mix(mix(t2(i), t2(i + ivec2(1, 0)), f.x), mix(t2(i + ivec2(0, 1)), t2(i + ivec2(1, 1)), f.x), f.y);
+  }
+  if (B.a < 1e-4) { o = cur; return; }
+  float ta = B.a > cur.a ? B.a : cur.a - uThin * (cur.a - B.a);   // (uThin = BLUR_THIN)
+  o = settle(p, cur, mix(cur, vec4(B.rgb * (ta / B.a), ta), w));
+}`;
+// Out: a rectangle of the GPU layer into the WebGL canvas (upside down there), to be drawn onto the layer.
+const DG_OUT = `
+uniform int uHc;
+void main() { ivec2 f = ivec2(gl_FragCoord.xy); o = texelFetch(A, uO + ivec2(f.x, uHc - 1 - f.y), 0); }`;
+// Pencil, 1: a batch of dabs into the stroke buffer PB (red: graphite laid down, green: opacity), in order, each
+// rounded to 8 bits like the 2D canvas does: red adds (alpha uDab[2i].w × the tip), green moves toward the dab's
+// level by alpha uDab[2i+1].x × the tip but never down ('lighten' on black). The tip is the 2D path's sprite: 1 in
+// the core (Hardness), then the round fall-off in 10 straight pieces; at full hardness an antialiased disc.
+const DG_PDAB = `
+uniform sampler2D PB;
+uniform vec4 uDab[64];       // per dab: (x, y, r, red alpha), (green alpha, green level, -, -)
+uniform int uN, uHard;
+uniform float uH;
+float fall(float u) { return 1.0 - u * u * (3.0 - 2.0 * u); }
+float prof(float t) {
+  if (t >= 1.0) return 0.0;
+  if (t <= uH) return 1.0;
+  float u = (t - uH) / (1.0 - uH) * 10.0, i = min(floor(u), 9.0);
+  return mix(fall(i * 0.1), fall(i * 0.1 + 0.1), u - i);
+}
+void main() {
+  ivec2 p = uO + ivec2(gl_FragCoord.xy);
+  vec2 c = vec2(p) + 0.5, v = texelFetch(PB, p, 0).rg;
+  for (int i = 0; i < 32; i++) {
+    if (i >= uN) break;
+    vec4 d = uDab[2 * i], e = uDab[2 * i + 1];
+    float l = length(c - d.xy), a = uHard == 1 ? clamp(d.z - l + 0.5, 0.0, 1.0) : prof(l / d.z);
+    if (a <= 0.0) continue;
+    v.r = round(min(1.0, v.r + d.w * a) * 255.0) / 255.0;
+    v.g = round((v.g + e.x * a * max(0.0, e.y - v.g)) * 255.0) / 255.0;
+  }
+  o = vec4(v, 0.0, 1.0);
+}`;
+// Pencil, 2: graphite already on the layer, softened (Gaussian, uSig), as 0.45 × alpha² (what the 2D path's
+// blur + #alphaRed filter add). Done per 256-px tile the first time a stroke reaches it: along x from the layer's
+// alpha (nothing outside the document) into Src, then along y from Src into PE.
+const DG_PE = `
+uniform sampler2D Src;
+uniform int uPass, uN;
+uniform float uSig;
+void main() {
+  ivec2 f = ivec2(gl_FragCoord.xy);
+  float s = 0.0, ws = 0.0;
+  for (int i = 0; i <= 128; i++) {
+    if (i > 2 * uN) break;
+    float d = float(i - uN), w = exp(-d * d / (2.0 * uSig * uSig));
+    ws += w;
+    if (uPass == 0) { ivec2 q = uO + f + ivec2(i - uN, 0); if (all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, uDoc))) s += w * texelFetch(A, q, 0).a; }
+    else s += w * texelFetch(Src, f - uO + ivec2(0, i), 0).r;
+  }
+  float b = s / ws;
+  o = uPass == 0 ? vec4(b) : vec4(0.45 * b * b);
+}`;
+// Pencil, 3: the stroke onto the layer as it was at pen-down, into the WebGL canvas (upside down, like DG_OUT).
+// Graphite + paper grain + the softened earlier graphite, past 0.5 (ramp width uSoft) → coverage, × opacity
+// (green), × the selection, × Opacity; then over the layer (or onto its paint only, with alpha lock).
+const DG_PCOMP = `
+uniform sampler2D PB, PE, Grain;
+uniform int uHc;
+uniform float uGs, uSoft, uOp;
+uniform vec3 uCol;
+float q8(float v) { return round(clamp(v, 0.0, 1.0) * 255.0) / 255.0; }
+void main() {
+  ivec2 f = ivec2(gl_FragCoord.xy), p = uO + ivec2(f.x, uHc - 1 - f.y);
+  vec4 dst = texelFetch(A, p, 0);
+  vec2 mg = texelFetch(PB, p, 0).rg;
+  float R = q8(mg.r + q8(texture(Grain, (vec2(p) + 0.5) / (uGs * 256.0)).r));
+  R = min(1.0, R + texelFetch(PE, p, 0).r);
+  float a = q8(clamp((R - 0.5) / uSoft, 0.0, 1.0) * mg.g);
+  if (uSel == 1) a *= texelFetch(Sel, p, 0).r;
+  a *= uOp;
+  o = uLock == 1 ? vec4(uCol * (a * dst.a) + dst.rgb * (1.0 - a), dst.a) : vec4(uCol * a, a) + dst * (1.0 - a);
+}`;
+function dgInit() {                              // → true when the GPU path is ready (set up once)
+  if (DG.ok !== null) return DG.ok;
+  DG.ok = false;
+  try {
+    const c = makeCanvas(256, 256);
+    const gl = c.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
+    if (!gl) return false;
+    const shader = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return sh; };
+    const vs = shader(gl.VERTEX_SHADER, DG_VS);
+    const prog = body => {
+      const p = gl.createProgram(), fs = shader(gl.FRAGMENT_SHADER, DG_HEAD + body);
+      gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(p));
+      const u = {};
+      for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i--;) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); }
+      gl.useProgram(p);
+      for (const [n, unit] of [['A', 0], ['Sel', 1], ['Tip', 2], ['Src', 3], ['T2', 3], ['PB', 4], ['PE', 5], ['Grain', 6]]) if (u[n]) gl.uniform1i(u[n], unit);
+      return { p, u };
+    };
+    DG.gl = gl; DG.c = c;
+    DG.P = { smudge: prog(DG_SMUDGE), down: prog(DG_DOWN), blur: prog(DG_BLUR), bmix: prog(DG_BMIX), out: prog(DG_OUT),
+             pdab: prog(DG_PDAB), pe: prog(DG_PE), pcomp: prog(DG_PCOMP) };
+    const F8 = [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE];
+    // The blur's in-between results: 32-bit floats where they can be drawn to, so flat colour comes back exactly
+    // (half floats were a hair off, always the same way, and repeated passes crept); else 8 bits.
+    let FB = F8;
+    if (gl.getExtension('EXT_color_buffer_float')) {
+      const t = dgTex([gl.RGBA32F, gl.RGBA, gl.FLOAT], false, true); dgSize(t, 4, 4);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) FB = t.fmt;
+      gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo);
+    }
+    Object.assign(DG, {
+      A: dgTex(F8, false, true), S: dgTex(F8, false, true), Tip: dgTex(F8, true, false),
+      Cb: dgTex(FB, false, true), T1: dgTex(FB, false, true), T2: dgTex(FB, false, true),
+      Sel: dgTex([gl.R8, gl.RED, gl.UNSIGNED_BYTE], false, false), one: dgTex([gl.R8, gl.RED, gl.UNSIGNED_BYTE], false, false),
+      PB: dgTex([gl.RG8, gl.RG, gl.UNSIGNED_BYTE], false, true), PS: dgTex([gl.RG8, gl.RG, gl.UNSIGNED_BYTE], false, true),   // pencil stroke buffer, scratch
+      PE: dgTex([gl.R8, gl.RED, gl.UNSIGNED_BYTE], false, true), Grain: dgTex([gl.R8, gl.RED, gl.UNSIGNED_BYTE], true, false),
+    });
+    gl.bindVertexArray(gl.createVertexArray());
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.bindTexture(gl.TEXTURE_2D, DG.one.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([255]));
+    gl.bindTexture(gl.TEXTURE_2D, DG.Grain.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, GRAIN_N, GRAIN_N, 0, gl.RED, gl.UNSIGNED_BYTE, grain.data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    c.addEventListener('webglcontextlost', e => { e.preventDefault(); DG.ok = false; });
+    c.addEventListener('webglcontextrestored', () => { DG.ok = null; });   // (set up afresh at the next stroke)
+    // a first run of every pass on a scrap, so the shaders are ready before the first real stroke
+    dgSize(DG.A, 8, 8, true); dgSize(DG.Tip, 8, 8, true);
+    const g = { W: 8, H: 8, seed: 1, sel: null };
+    dgSmudge(g, false, 4, 4, 3, 0.5, 2, 1); dgBlur(g, false, 4, 4, 3, 0.5, 1); dgBlur(g, false, 4, 4, 40, 0.5, 9);
+    dgSize(DG.PB, 8, 8, true); dgSize(DG.PE, 8, 8, true);
+    Object.assign(g, { q: [4, 4, 3, 0.1, 0.5, 0.5], eT: new Set() });
+    pgDabs(g, false, 0.5); g.q.push(4, 4, 3, 0.1, 0.5, 0.5); pgDabs(g, true, 1); pgEdges(g, { x: 0, y: 0, w: 8, h: 8 }, 2);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, 1, 1);
+    for (const P of [DG.P.out, DG.P.pcomp]) { gl.useProgram(P.p); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+    gl.flush();
+    DG.ok = true;
+  } catch (e) { console.warn('Smudge / blur: no WebGL2, using the canvas path', e); DG.ok = false; }
+  return DG.ok;
+}
+function dgTex(fmt, linear, withFbo) {
+  const gl = DG.gl, t = { tex: gl.createTexture(), fbo: withFbo ? gl.createFramebuffer() : null, w: 0, h: 0, fmt }, f = linear ? gl.LINEAR : gl.NEAREST;
+  gl.bindTexture(gl.TEXTURE_2D, t.tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+function dgSize(t, w, h, exact) {                // room for w × h (grows in steps, or exactly that size)
+  if (exact ? t.w === w && t.h === h : t.w >= w && t.h >= h) return t;
+  const gl = DG.gl, [fi, ff, ft] = t.fmt;
+  if (!exact) { w = Math.max(t.w, Math.ceil(w / 64) * 64); h = Math.max(t.h, Math.ceil(h / 64) * 64); }
+  gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.texImage2D(gl.TEXTURE_2D, 0, fi, w, h, 0, ff, ft, null);
+  t.w = w; t.h = h;
+  if (t.fbo) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0); }
+  return t;
+}
+function dgBind(unit, t) { const gl = DG.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t.tex); }
+function dgBegin(st) {                           // pen-down: the layer (and the tip) over to the GPU
+  const gl = DG.gl, c = st.L.canvas, A = DG.A;
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);      // (the canvas keeps premultiplied pixels: taken as they are)
+  gl.bindTexture(gl.TEXTURE_2D, A.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c);
+  gl.bindTexture(gl.TEXTURE_2D, DG.Tip.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, sprite);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  A.w = c.width; A.h = c.height; DG.Tip.w = DG.Tip.h = sprite.width;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, A.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, A.tex, 0);
+  const g = { W: c.width, H: c.height, seed: (Math.random() * 4294967296) >>> 0, sel: null };
+  if (sel.active && sel.c) { dgSize(DG.Sel, g.W, g.H, true); g.sel = new Set(); }   // (sent over tile by tile as the stroke gets there)
+  return g;
+}
+function dgSelTiles(g, x0, y0, x1, y1) {
+  const gl = DG.gl, T = 256;
+  for (let ty = Math.floor(y0 / T); ty * T < y1; ty++) for (let tx = Math.floor(x0 / T); tx * T < x1; tx++) {
+    const k = ty * 65536 + tx, X = tx * T, Y = ty * T, w = Math.min(T, g.W - X), h = Math.min(T, g.H - Y);
+    if (g.sel.has(k) || w <= 0 || h <= 0) continue;
+    g.sel.add(k);
+    const d = sel.ctx.getImageData(X, Y, w, h).data, a = new Uint8Array(w * h);
+    for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+    gl.bindTexture(gl.TEXTURE_2D, DG.Sel.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, X, Y, w, h, gl.RED, gl.UNSIGNED_BYTE, a);
+  }
+}
+function dgRect(g, x, y, r) {
+  const X0 = Math.max(0, Math.floor(x - r)), Y0 = Math.max(0, Math.floor(y - r)), X1 = Math.min(g.W, Math.ceil(x + r)), Y1 = Math.min(g.H, Math.ceil(y + r));
+  return X1 > X0 && Y1 > Y0 ? { X0, Y0, X1, Y1, w: X1 - X0, h: Y1 - Y0 } : null;
+}
+function dgDabProg(P, g, R, x, y, r, m, lock) { // a dab pass into S (R's size), with what every dab pass needs
+  const gl = DG.gl, u = P.u;
+  if (g.sel) dgSelTiles(g, R.X0, R.Y0, R.X1, R.Y1);
+  dgSize(DG.S, R.w, R.h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, DG.S.fbo); gl.viewport(0, 0, R.w, R.h);
+  gl.useProgram(P.p);
+  dgBind(0, DG.A); dgBind(1, g.sel ? DG.Sel : DG.one); dgBind(2, DG.Tip);
+  gl.uniform2i(u.uDoc, g.W, g.H); gl.uniform2i(u.uO, R.X0, R.Y0); gl.uniform2f(u.uC, x, y); gl.uniform1f(u.uR, r); gl.uniform1f(u.uM, m);
+  gl.uniform1i(u.uSel, g.sel ? 1 : 0); gl.uniform1i(u.uLock, lock ? 1 : 0);
+  g.seed = (Math.imul(g.seed, 1664525) + 1013904223) >>> 0; gl.uniform1ui(u.uSeed, g.seed);
+}
+function dgPut(R) {                              // S → the layer copy
+  const gl = DG.gl;
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, DG.S.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, DG.A.fbo);
+  gl.blitFramebuffer(0, 0, R.w, R.h, R.X0, R.Y0, R.X1, R.Y1, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function dgSmudge(g, lock, x, y, r, m, ox, oy) {
+  const R = dgRect(g, x, y, r), gl = DG.gl, P = DG.P.smudge;
+  if (!R) return false;
+  dgDabProg(P, g, R, x, y, r, m, lock);
+  gl.uniform2i(P.u.uD, ox, oy); gl.uniform1i(P.u.uK, clamp(Math.round(Math.hypot(ox, oy)), 1, 32));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  dgPut(R);
+  return true;
+}
+function dgBlur(g, lock, x, y, r, m, s) {        // blur radius s; past 4 px on a grid 2, 4, 8… px coarse (2–4 cells there)
+  const R = dgRect(g, x, y, r), gl = DG.gl;
+  if (!R) return false;
+  const f = s < 4 ? 1 : 2 ** Math.floor(Math.log2(s / 2)), sc = s / f, n = Math.ceil(3 * sc), pad = Math.ceil(3 * s) + 2 * f;
+  const i0 = Math.floor((R.X0 - pad) / f), j0 = Math.floor((R.Y0 - pad) / f), cw = Math.ceil((R.X1 + pad) / f) - i0, ch = Math.ceil((R.Y1 + pad) / f) - j0;
+  // (as few GPU passes as it can: on a tablet each one has a fixed cost. Fine grid: x blur from the layer, then
+  // the mix, which blurs along y itself, and the copy back: 3. Coarse grid: average, x, y, mix, copy: 5.)
+  const fine = f === 1;
+  dgSize(DG.Cb, cw, ch); dgSize(DG.T1, cw, ch); if (!fine) dgSize(DG.T2, cw, ch);
+  let P;
+  if (!fine) {
+    P = DG.P.down;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, DG.Cb.fbo); gl.viewport(0, 0, cw, ch);
+    gl.useProgram(P.p); dgBind(0, DG.A);
+    gl.uniform2i(P.u.uDoc, g.W, g.H); gl.uniform2i(P.u.uCO, i0, j0); gl.uniform1i(P.u.uF, f);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  P = DG.P.blur; gl.useProgram(P.p); dgBind(0, DG.A);
+  gl.uniform2i(P.u.uLim, cw, ch); gl.uniform1f(P.u.uSig, sc); gl.uniform1i(P.u.uN, n);
+  gl.uniform2i(P.u.uDoc, g.W, g.H); gl.uniform2i(P.u.uCO, i0, j0); gl.uniform1i(P.u.uFromA, fine ? 1 : 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, DG.T1.fbo); gl.viewport(0, 0, cw, ch); dgBind(3, DG.Cb); gl.uniform2i(P.u.uDir, 1, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (!fine) { gl.bindFramebuffer(gl.FRAMEBUFFER, DG.T2.fbo); dgBind(3, DG.T1); gl.uniform2i(P.u.uDir, 0, 1); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  P = DG.P.bmix;
+  dgDabProg(P, g, R, x, y, r, m, lock);
+  dgBind(3, fine ? DG.T1 : DG.T2);
+  gl.uniform2i(P.u.uCO, i0, j0); gl.uniform2i(P.u.uLim, cw, ch); gl.uniform1i(P.u.uF, f); gl.uniform1f(P.u.uThin, BLUR_THIN);
+  gl.uniform1i(P.u.uV, fine ? 1 : 0); gl.uniform1i(P.u.uN, n); gl.uniform1f(P.u.uSig, sc);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  dgPut(R);
+  return true;
+}
+function dgOut(st, r, P = DG.P.out, setup) {    // once a frame: the changed doc rect r from the GPU onto the layer
+  const gl = DG.gl, c = DG.c, ctx = st.L.ctx;
+  if (gl.isContextLost()) return;
+  const need = Math.min(2048, Math.max(r.w, r.h));
+  if (c.width < need) c.width = c.height = Math.min(2048, 2 ** Math.ceil(Math.log2(need)));
+  const T = c.width;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(P.p); dgBind(0, DG.A); gl.uniform1i(P.u.uHc, T);
+  if (setup) setup(P.u);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = false;
+  for (let y = r.y; y < r.y + r.h; y += T) for (let x = r.x; x < r.x + r.w; x += T) {
+    const w = Math.min(T, r.x + r.w - x), h = Math.min(T, r.y + r.h - y);
+    gl.viewport(0, T - h, w, h); gl.uniform2i(P.u.uO, x, y); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    ctx.clearRect(x, y, w, h); ctx.drawImage(c, 0, 0, w, h, x, y, w, h);
+  }
+  ctx.restore();
+}
+function dgStart(st) { try { return dgInit() ? dgBegin(st) : null; } catch (e) { console.warn(e); return null; } }
+// ---------------------------------------------------------------- pencil on the GPU (WebGL2)
+// The 2D canvas pencil (pencilMask) runs three filters over the stroke's area every frame and switches blend mode at
+// every dab, which made it the slowest brush by far: about 5× the others even on a desktop PC. Where WebGL2 is
+// available it works like smudge and blur instead: the layer goes to the GPU at pen-down (dgBegin), the dabs of a
+// frame go into the stroke buffer PB in a pass per 32 of them (DG_PDAB), and the changed rectangle is put together
+// (DG_PCOMP) and copied onto the layer once a frame (dgOut). Same maths as pencilMask, so it looks the same. The
+// brush settings' test stroke still uses the 2D path. (DG.noPencil: use the 2D path for real strokes too.)
+function pgStart(L) {                            // pen-down → the stroke's GPU state, or null (2D path)
+  if (DG.noPencil || DG.ok === false) return null;
+  try {
+    if (!dgInit()) return null;
+    const g = dgBegin({ L }), gl = DG.gl;
+    dgSize(DG.PB, g.W, g.H, true); dgSize(DG.PE, g.W, g.H, true);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, DG.PB.fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    g.q = []; g.eT = new Set();                  // the frame's dabs (6 numbers each); PE tiles done
+    return g;
+  } catch (e) { console.warn(e); return null; }
+}
+function pgDabs(g, hard, h) {                    // the queued dabs into PB
+  const gl = DG.gl, P = DG.P.pdab, q = g.q, D = new Float32Array(32 * 8);
+  for (let i = 0; i < q.length; i += 32 * 6) {
+    const n = Math.min(32, (q.length - i) / 6);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let k = 0; k < n; k++) {
+      const j = i + k * 6, x = q[j], y = q[j + 1], r = q[j + 2] + 1;
+      if (x - r < x0) x0 = x - r; if (y - r < y0) y0 = y - r; if (x + r > x1) x1 = x + r; if (y + r > y1) y1 = y + r;
+      D.set([x, y, q[j + 2], q[j + 3], q[j + 4], q[j + 5], 0, 0], k * 8);
+    }
+    const X0 = Math.max(0, Math.floor(x0)), Y0 = Math.max(0, Math.floor(y0)), X1 = Math.min(g.W, Math.ceil(x1)), Y1 = Math.min(g.H, Math.ceil(y1));
+    if (X1 <= X0 || Y1 <= Y0) continue;
+    const w = X1 - X0, ht = Y1 - Y0;
+    dgSize(DG.PS, w, ht);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, DG.PS.fbo); gl.viewport(0, 0, w, ht);
+    gl.useProgram(P.p); dgBind(4, DG.PB);
+    gl.uniform2i(P.u.uO, X0, Y0); gl.uniform1i(P.u.uN, n); gl.uniform1i(P.u.uHard, hard ? 1 : 0); gl.uniform1f(P.u.uH, Math.min(h, 0.999));
+    gl.uniform4fv(P.u['uDab[0]'], D);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, DG.PS.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, DG.PB.fbo);
+    gl.blitFramebuffer(0, 0, w, ht, X0, Y0, X1, Y1, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  }
+  q.length = 0;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function pgEdges(g, r, sig) {                    // PE ready over doc rect r (the softened earlier graphite)
+  const gl = DG.gl, P = DG.P.pe, T = 256, n = Math.ceil(3 * sig);
+  for (let ty = Math.floor(r.y / T); ty * T < r.y + r.h; ty++) for (let tx = Math.floor(r.x / T); tx * T < r.x + r.w; tx++) {
+    const k = ty * 65536 + tx, X = tx * T, Y = ty * T, w = Math.min(T, g.W - X), h = Math.min(T, g.H - Y);
+    if (g.eT.has(k) || w <= 0 || h <= 0) continue;
+    g.eT.add(k);
+    dgSize(DG.T1, w, h + 2 * n);
+    gl.useProgram(P.p); dgBind(0, DG.A); dgBind(3, DG.one);   // (T1 is drawn to first: not bound for reading then)
+    gl.uniform2i(P.u.uDoc, g.W, g.H); gl.uniform1i(P.u.uN, n); gl.uniform1f(P.u.uSig, sig);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, DG.T1.fbo); gl.viewport(0, 0, w, h + 2 * n);
+    gl.uniform1i(P.u.uPass, 0); gl.uniform2i(P.u.uO, X, Y - n); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, DG.PE.fbo); gl.viewport(X, Y, w, h); dgBind(3, DG.T1);
+    gl.uniform1i(P.u.uPass, 1); gl.uniform2i(P.u.uO, X, Y); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function pgFlush(st, r) {                        // once a frame: the new dabs, then rect r onto the layer
+  const g = st.pg, gl = DG.gl, ts = st.ts;
+  if (gl.isContextLost()) { g.q.length = 0; return; }
+  pgDabs(g, st.hard, ts.hardness);
+  pgEdges(g, r, +(2 * (ts.grainScale || 1)).toFixed(1));
+  if (g.sel) dgSelTiles(g, r.x, r.y, r.x + r.w, r.y + r.h);
+  const [cr, cg, cb] = hexRgb(st.col);
+  dgOut(st, r, DG.P.pcomp, u => {
+    dgBind(1, g.sel ? DG.Sel : DG.one); dgBind(4, DG.PB); dgBind(5, DG.PE); dgBind(6, DG.Grain);
+    gl.uniform1i(u.uSel, g.sel ? 1 : 0); gl.uniform1i(u.uLock, st.L.alock ? 1 : 0);
+    gl.uniform1f(u.uGs, ts.grainScale || 1); gl.uniform1f(u.uSoft, pencilSoftness(ts.grain)); gl.uniform1f(u.uOp, ts.opacity);
+    gl.uniform3f(u.uCol, cr / 255, cg / 255, cb / 255);
+  });
+}
+function pgWipe(g, o) {                          // finger taper repaints the stroke: clear PB over doc rect o first
+  const gl = DG.gl;
+  g.q.length = 0;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, DG.PB.fbo); gl.enable(gl.SCISSOR_TEST); gl.scissor(o.x, o.y, o.w, o.h);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.SCISSOR_TEST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 function walkTo(x, y, p) {                 // stamp dabs along a straight piece, carrying spacing over
   const st = stroke, L = st.last, dx = x - L.x, dy = y - L.y, d = Math.hypot(dx, dy);
@@ -1461,7 +1937,8 @@ function fingerPressure(d) {
 }
 function retaperStroke(st) {
   const R = st.rec, total = R[R.length - 1], L = st.taper, old = clampBB(st.bb);
-  if (old) {                                     // wipe what was painted so far from the stroke buffer
+  if (old && st.pg) pgWipe(st.pg, old);
+  else if (old) {                                // wipe what was painted so far from the stroke buffer
     bctx.save(); bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1;
     if (st.mask) { bctx.fillStyle = '#000'; bctx.fillRect(old.x, old.y, old.w, old.h); } else bctx.clearRect(old.x, old.y, old.w, old.h);
     bctx.restore();
@@ -1486,10 +1963,13 @@ function beginStroke(e, t) {
   snapCtx.globalCompositeOperation = 'copy'; snapCtx.drawImage(L.canvas, 0, 0); snapCtx.globalCompositeOperation = 'source-over';
   // (only the pencil and the fill brush use a grey mask buffer now; the other brushes build up colour directly)
   const pop = prefs.pOp && fillB, mask = pencil || pop, build = !pencil && !fillB && !direct, col = t === 'eraser' ? '#000' : colorHex();
+  const pg = pencil ? pgStart(L) : null;               // the pencil on the GPU (see pgStart)
   bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1;
-  if (mask) { bctx.fillStyle = '#000'; bctx.fillRect(0, 0, doc.w, doc.h); bctx.globalCompositeOperation = 'lighten'; }
-  else { bctx.clearRect(0, 0, doc.w, doc.h); bctx.fillStyle = col; }
-  stroke = { L, t, ts, pop, pencil, mask, build, air: kind === 'air', col, hard: ts.hardness >= 0.99, pts: [], sm: null, raw: null, last: null, toNext: 0,
+  if (!pg) {
+    if (mask) { bctx.fillStyle = '#000'; bctx.fillRect(0, 0, doc.w, doc.h); bctx.globalCompositeOperation = 'lighten'; }
+    else { bctx.clearRect(0, 0, doc.w, doc.h); bctx.fillStyle = col; }
+  }
+  stroke = { L, t, ts, pop, pencil, mask, build, pg, air: kind === 'air', col, hard: ts.hardness >= 0.99, pts: [], sm: null, raw: null, last: null, toNext: 0,
              minD: 0.4 / V.s, bb: emptyBB(), dirty: emptyBB(), id: e.pointerId, ptype: e.pointerType, sx: e.clientX, sy: e.clientY,
              pixel: kind === 'ink' && ts.hardness >= 0.995, direct, smudge: kind === 'smudge', prev: null, ax: 0, ay: 0, stepMul: 1, frameMs: 0,
              taper: e.pointerType === 'touch' && prefs.fingerTaper > 0 && !fillB ? prefs.fingerTaper * 160 / V.s : 0, dist: 0, tl: null, rec: [] };
@@ -1504,8 +1984,12 @@ function flushStroke() {
   if (st.fill) runFill(st, st.ending);
   const r = clampBB(st.dirty);
   st.dirty = emptyBB();
-  if (!r) return;
-  if (st.direct) { if (st.id >= 0) markDamage(r); else needRender = true; return; }   // (already on the layer)
+  if (!r) { if (st.pg) st.pg.q.length = 0; return; }
+  if (st.direct || st.pg) {                     // (canvas path: already on the layer; GPU paths: put it there now)
+    if (st.pg) pgFlush(st, r); else if (st.gpu) dgOut(st, r);
+    if (st.id >= 0) markDamage(r); else needRender = true;
+    return;
+  }
   let src = buf;
   if (st.mask || sel.active) {                // build the stroke's paint for this rect in tmp
     src = tmp;
@@ -2628,6 +3112,7 @@ function setBrushKind(k) {
   b.innerHTML = BRUSH_ICONS[k]; b.title = { ink: 'Inking brush (B)', air: 'Airbrush (A)', pencil: 'Pencil (P)', fill: 'Fill brush (F)', smudge: 'Smudge (R)', blur: 'Blur brush (U)' }[k];
   spriteKey = '';
   if (k !== 'fill') dropFillRef(); else fillRefSoon();
+  if ((isDirect(k) || k === 'pencil') && DG.ok === null) setTimeout(dgInit, 30);   // (shaders ready before the first stroke)
   syncSliders(); syncBrushPanel(); savePrefs(); needRender = true;
 }
 document.querySelectorAll('#brushKind button').forEach(b => b.onclick = () => { setBrushKind(b.dataset.k); if (tool !== 'brush') setTool('brush'); });
@@ -2769,10 +3254,11 @@ function syncBrushPanel() {
   $('#fillRows').style.display = paintTool === 'fill' ? '' : 'none';
   $('#rowHard').style.display = paintTool === 'fill' ? 'none' : '';
   $('#rowFlow').style.display = paintTool === 'fill' || isDirect(paintTool) ? 'none' : '';
+  $('#rowSpace').style.display = paintTool === 'blur' ? 'none' : '';   // (the blur brush sets its own)
   $('#directHint').style.display = isDirect(paintTool) ? '' : 'none';
   $('#directHint').textContent = paintTool === 'smudge'
     ? 'Drags the paint under it along with the pen, on the layer you are on. Strength (the STR slider): how far the paint is carried before it fades; at 100% it goes all the way.'
-    : 'Softens what is under it, on the layer you are on, a little more with every pass. Strength (the STR slider): how much one pass blurs.';
+    : 'Softens and spreads what is under it, on the layer you are on, a little more with every pass: colours blend, and paint bleeds out into empty areas instead of fading. Strength (the STR slider): how much one pass does.';
   document.querySelectorAll('#fillRef button').forEach(b => b.classList.toggle('on', b.dataset.v === tools.fill.ref));
   $('#brushKind').style.display = paintTool === 'eraser' ? 'none' : '';
   document.querySelectorAll('#brushKind button').forEach(b => b.classList.toggle('on', b.dataset.k === brushKind));
