@@ -1,0 +1,1349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Disk Bubbles</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #0c0e13;
+    --panel: #13161d;
+    --panel-2: #191d26;
+    --line: rgba(255,255,255,0.08);
+    --line-2: rgba(255,255,255,0.14);
+    --text: #e9ecf1;
+    --text-2: #9aa3b2;
+    --text-3: #6b7383;
+    --accent: #338ced;
+    --accent-2: #5aa4f5;
+    --danger: #eb6263;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--page); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  button { font: inherit; color: inherit; }
+  .btn { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 12px;
+    cursor: pointer; transition: background .15s, border-color .15s; white-space: nowrap; }
+  .btn:hover { background: #222836; border-color: rgba(255,255,255,0.22); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: var(--accent-2); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+  .btn.ghost:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+
+  #app { display: grid; grid-template-rows: 52px 1fr; height: 100%; }
+  header { display: flex; align-items: center; gap: 16px; padding: 0 14px; border-bottom: 1px solid var(--line);
+    background: var(--panel); min-width: 0; }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
+  .logo { position: relative; width: 24px; height: 24px; }
+  .logo i { position: absolute; border-radius: 50%; }
+  .logo i:nth-child(1) { width: 15px; height: 15px; left: 0; top: 7px; background: #338ced; }
+  .logo i:nth-child(2) { width: 11px; height: 11px; left: 12px; top: 1px; background: #e76624; }
+  .logo i:nth-child(3) { width: 8px; height: 8px; left: 15px; top: 14px; background: #00a888; }
+  .demo-badge { font-weight: 500; font-size: 11.5px; color: #f0c48a; border: 1px solid rgba(240,196,138,0.4); border-radius: 999px; padding: 2px 9px; margin-left: 4px; }
+  a.btn { text-decoration: none; display: inline-block; }
+  [hidden] { display: none !important; }
+  #crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1; overflow: hidden; }
+  #crumbs .crumb { background: none; border: 0; padding: 5px 8px; border-radius: 6px; cursor: pointer; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  #crumbs .crumb:hover { background: rgba(255,255,255,0.07); color: var(--text); }
+  #crumbs .crumb.here { color: var(--text); font-weight: 600; cursor: default; background: none; flex-shrink: 0; max-width: 45%; }
+  #crumbs .crumb { flex: 0 1 auto; min-width: 3.2em; }
+  #crumbs .sep { color: var(--text-3); flex: none; }
+  .tools { display: flex; align-items: center; gap: 8px; flex: none; }
+  .seg { display: flex; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; }
+  .seg button { background: transparent; border: 0; padding: 6px 11px; cursor: pointer; color: var(--text-2); }
+  .seg button.on { background: rgba(51,140,237,0.18); color: var(--text); }
+  .seg-label { color: var(--text-3); font-size: 12px; }
+
+  main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+  #stage { position: relative; min-width: 0; min-height: 0; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 45%, #171b25 0%, #10131a 55%, #0b0d12 100%); }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default; }
+  #cv.pointer { cursor: pointer; }
+  #cv.grab { cursor: grabbing; }
+  #tip { position: absolute; pointer-events: none; background: rgba(14,16,22,0.94); border: 1px solid var(--line-2);
+    border-radius: 8px; padding: 7px 10px; font-size: 12.5px; max-width: 340px; opacity: 0; transition: opacity .08s;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.4); z-index: 5; }
+  #tip.on { opacity: 1; }
+  #tip b { display: block; font-size: 13px; word-break: break-all; }
+  #tip span { color: var(--text-2); }
+  #hint { position: absolute; left: 14px; bottom: 12px; color: var(--text-3); font-size: 12px; pointer-events: none;
+    transition: opacity .4s; }
+  #empty { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: var(--text-2);
+    font-size: 15px; pointer-events: none; }
+  #scanStamp { position: absolute; right: 14px; bottom: 12px; color: var(--text-3); font-size: 12px; pointer-events: none; }
+
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; min-height: 0; }
+  aside section { padding: 16px 18px; border-bottom: 1px solid var(--line); }
+  aside h3 { margin: 0 0 10px; font-size: 11.5px; letter-spacing: .7px; text-transform: uppercase; color: var(--text-3); font-weight: 600; }
+  #details { min-height: 236px; }
+  .d-kind { display: flex; align-items: center; gap: 7px; color: var(--text-2); font-size: 12.5px; margin-bottom: 4px; }
+  .swatch { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+  .swatch.ring { background: transparent !important; border: 2.5px solid; }
+  .d-name { font-size: 17px; font-weight: 650; word-break: break-word; margin: 0 0 2px; }
+  .d-where { color: var(--text-3); font-size: 12px; word-break: break-all; margin-bottom: 10px; }
+  .d-size { font-size: 30px; font-weight: 700; letter-spacing: -.5px; margin: 4px 0 2px; }
+  .d-share { color: var(--text-2); font-size: 12.5px; }
+  .meter { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.07); overflow: hidden; margin: 6px 0 10px; display: flex; gap: 2px; }
+  .meter > i { display: block; height: 100%; border-radius: 2px; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 12.5px; margin: 8px 0 12px; }
+  .facts dt { color: var(--text-3); }
+  .facts dd { margin: 0; color: var(--text); }
+  .note { font-size: 12px; color: #f0b27a; margin: 6px 0 10px; }
+  .note.info { color: var(--text-2); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn.icon { padding: 6px 8px; display: inline-grid; place-items: center; color: var(--text-2); }
+  .btn.icon:hover { color: var(--text); }
+  #crumbs .crumb-copy { flex: none; border: 0; background: transparent; color: var(--text-3); width: 28px; height: 28px; border-radius: 6px;
+    display: grid; place-items: center; cursor: pointer; margin-left: 2px; }
+  #crumbs .crumb-copy:hover { background: rgba(255,255,255,0.07); color: var(--text); }
+
+  .legend-row { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 4px 8px; padding: 4px 6px;
+    margin: 0 -6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  .legend-row:hover { background: rgba(255,255,255,0.05); }
+  .legend-row.on { background: rgba(255,255,255,0.09); }
+  .legend-row.off { opacity: .4; }
+  .legend-row .v { color: var(--text-2); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  .legend-row .bar { grid-column: 2 / 4; height: 3px; border-radius: 2px; background: rgba(255,255,255,0.06); overflow: hidden; }
+  .legend-row .bar i { display: block; height: 100%; border-radius: 2px; }
+  .legend-help { color: var(--text-3); font-size: 12px; margin: 8px 0 0; }
+  .shape-key { display: flex; gap: 14px; flex-wrap: wrap; color: var(--text-2); font-size: 12px; margin-top: 12px; }
+  .shape-key span { display: inline-flex; align-items: center; gap: 6px; }
+  .shape-key .s-file { width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(circle at 35% 32%, #b9c6d8, #6d7a8f 60%, #3c4452); }
+  .shape-key .s-dir { width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid #9aa6b8; background: rgba(154,166,184,0.2); }
+  .shape-key .s-rest { width: 12px; height: 12px; border-radius: 50%; border: 1.5px dashed #8a93a3; }
+
+  #topList { list-style: none; margin: 0; padding: 0; counter-reset: n; }
+  #topList li { display: grid; grid-template-columns: 10px 1fr auto 26px; align-items: center; gap: 2px 8px; padding: 5px 6px;
+    margin: 0 -6px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+  #topList li:hover { background: rgba(255,255,255,0.05); }
+  #topList .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #topList .sz { color: var(--text-2); font-variant-numeric: tabular-nums; }
+  #topList .dir { grid-column: 2 / 4; color: var(--text-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+  #topList .ex { grid-row: 1 / 3; grid-column: 4; width: 26px; height: 26px; border-radius: 6px; border: 0; background: transparent;
+    color: var(--text-3); cursor: pointer; display: grid; place-items: center; }
+  #topList .ex:hover { background: rgba(255,255,255,0.08); color: var(--text); }
+  #topList .sw { grid-row: 1 / 3; }
+  .muted { color: var(--text-3); font-size: 12.5px; }
+
+  /* overlay screens */
+  #overlay { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 30%, #161b26, #0a0c10 70%);
+    display: none; align-items: center; justify-content: center; z-index: 20; padding: 20px; overflow: auto; }
+  #overlay.show { display: flex; }
+  .card { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--line-2); border-radius: 16px; padding: 28px 30px;
+    box-shadow: 0 20px 70px rgba(0,0,0,0.5); display: none; }
+  .card.show { display: block; }
+  .card h1 { margin: 0; font-size: 28px; letter-spacing: -.4px; }
+  .card h2 { margin: 0 0 4px; font-size: 22px; }
+  .card .sub { color: var(--text-2); margin: 4px 0 20px; }
+  .card h3 { font-size: 11.5px; letter-spacing: .7px; text-transform: uppercase; color: var(--text-3); margin: 18px 0 8px; font-weight: 600; }
+  .deco { position: relative; height: 70px; margin-bottom: 14px; }
+  .deco i { position: absolute; border-radius: 50%; animation: bob 5s ease-in-out infinite; }
+  @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+  .drive { display: grid; grid-template-columns: 22px 1fr auto; gap: 2px 10px; align-items: center; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; cursor: pointer; background: var(--panel-2); }
+  .drive:hover { border-color: var(--line-2); }
+  .drive.disabled { opacity: .45; cursor: default; }
+  .drive input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); grid-row: 1 / 3; }
+  .drive .dn { font-weight: 600; }
+  .drive .tag { font-size: 11px; color: var(--text-2); border: 1px solid var(--line-2); border-radius: 5px; padding: 1px 6px; margin-left: 6px; font-weight: 500; }
+  .drive .du { color: var(--text-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .drive .meter { grid-column: 2 / 4; margin: 4px 0 0; height: 5px; }
+  .saved { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 10px;
+    background: rgba(51,140,237,0.1); border: 1px solid rgba(51,140,237,0.3); }
+  .saved div { color: var(--text-2); font-size: 13px; }
+  .saved b { color: var(--text); display: block; font-size: 14px; }
+  .row-end { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+  .fine { color: var(--text-3); font-size: 12px; margin: 14px 0 0; }
+  .prog { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.07); overflow: hidden; margin: 18px 0 6px; }
+  .prog i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #338ced, #00a888); border-radius: 4px; transition: width .4s; }
+  .prog.indet i { width: 35% !important; animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }
+  .stats div { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stats b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stats span { color: var(--text-3); font-size: 12px; }
+  .current { font: 12px ui-monospace, Consolas, monospace; color: var(--text-3); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; direction: rtl; text-align: left; }
+  .err { color: #f3a0a0; }
+  @media (max-width: 820px) {
+    html, body { overflow: auto; }
+    #app { height: auto; min-height: 100%; grid-template-rows: auto auto; }
+    header { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+    #crumbs { order: 3; flex-basis: 100%; }
+    .seg-label, #hint { display: none; }
+    .tools { flex: 1 1 auto; flex-wrap: wrap; }
+    .tools .btn, .seg button { padding: 6px 10px; }
+    main { grid-template-columns: 1fr; grid-template-rows: 64vh auto; }
+    aside { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
+  }
+  #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px); background: #1e2430; border: 1px solid var(--line-2);
+    padding: 9px 14px; border-radius: 9px; opacity: 0; transition: all .25s; z-index: 30; pointer-events: none; font-size: 13px;
+    max-width: min(760px, 90vw); word-break: break-all; }
+  #toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand"><span class="logo"><i></i><i></i><i></i></span>Disk Bubbles<span class="demo-badge" id="demoBadge" hidden>Demo · made-up drives</span></div>
+    <nav id="crumbs"></nav>
+    <div class="tools">
+      <span class="seg-label">Color by</span>
+      <div class="seg" id="colorMode">
+        <button data-mode="type" class="on">Type</button>
+        <button data-mode="age">Age</button>
+      </div>
+      <button class="btn" id="btnRescan" title="Pick drives and scan again">New scan</button>
+      <button class="btn ghost" id="btnQuit" title="Stop Disk Bubbles">Quit</button>
+      <a class="btn ghost" id="btnGames" href="../" hidden>All games</a>
+      <a class="btn primary" id="btnDownload" href="DiskBubbles.zip" download hidden>Download for Windows</a>
+    </div>
+  </header>
+  <main>
+    <div id="stage">
+      <canvas id="cv"></canvas>
+      <div id="tip"></div>
+      <div id="empty">This folder is empty.</div>
+      <div id="hint">Click a folder to go inside · right-click or Backspace to go back · drag bubbles around</div>
+      <div id="scanStamp"></div>
+    </div>
+    <aside>
+      <section id="details"></section>
+      <section id="legendBox">
+        <h3 id="legendTitle">What's in here</h3>
+        <div id="legend"></div>
+        <div class="shape-key"><span><i class="s-file"></i>File</span><span><i class="s-dir"></i>Folder</span><span><i class="s-rest"></i>Many small items</span></div>
+      </section>
+      <section>
+        <h3>Biggest files in here</h3>
+        <ol id="topList"></ol>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<div id="overlay" class="show">
+  <div class="card" id="startCard">
+    <div class="deco" id="deco"></div>
+    <h1>Disk Bubbles</h1>
+    <p class="sub">See what's filling up your drives. Big bubbles are big files and folders.</p>
+    <div id="savedBox"></div>
+    <h3>Drives to scan</h3>
+    <div id="driveList"><div class="muted">Looking for drives…</div></div>
+    <div class="row-end">
+      <button class="btn" id="btnBack" style="display:none">Back to bubbles</button>
+      <button class="btn primary" id="btnScan">Scan selected drives</button>
+    </div>
+    <p class="fine">Disk Bubbles only reads file names, sizes and dates. It never changes, moves or deletes anything, and nothing leaves this computer.</p>
+  </div>
+  <div class="card" id="progCard">
+    <h2 id="progTitle">Scanning…</h2>
+    <div class="sub" id="progSub">Big drives can take a few minutes. You can leave this running.</div>
+    <div class="prog" id="progBar"><i></i></div>
+    <div class="muted" id="progPct"></div>
+    <div class="stats">
+      <div><b id="sFiles">0</b><span>files</span></div>
+      <div><b id="sDirs">0</b><span>folders</span></div>
+      <div><b id="sBytes">0 B</b><span>counted</span></div>
+    </div>
+    <div class="current" id="sCurrent">&nbsp;</div>
+    <div class="row-end"><button class="btn" id="btnCancel">Cancel</button></div>
+  </div>
+  <div class="card" id="msgCard">
+    <h2 id="msgTitle"></h2>
+    <p class="sub" id="msgText"></p>
+    <div class="row-end" id="msgActions"></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const TOKEN = "__DB_TOKEN__";
+// Opened as a plain web page (not from DiskBubbles.bat): run as a demo on made-up drives.
+const DEMO = TOKEN.indexOf("__DB_") === 0;
+let DEMO_DATA = null;
+const TAU = Math.PI * 2;
+
+// ---------- categories & colors ----------
+const CATS = [
+  { name: "Video",                 one: "Video file",        color: "#338ced" },
+  { name: "Programs & games",      one: "Program or game file", color: "#e76624" },
+  { name: "Images",                one: "Image",             color: "#00a888" },
+  { name: "Archives & disk images",one: "Archive or disk image", color: "#d28e05" },
+  { name: "AI models",             one: "AI model file",     color: "#e24d8b" },
+  { name: "Audio",                 one: "Audio file",        color: "#0aac23" },
+  { name: "Code & 3D projects",    one: "Code or project file", color: "#9887ef" },
+  { name: "Documents",             one: "Document",          color: "#eb6263" },
+  { name: "System, cache & temp",  one: "System or temp file", color: "#8b93a1" },
+  { name: "Other",                 one: "File",              color: "#5d6470" },
+];
+const DAY = 86400000;
+const AGES = [
+  { name: "This week",      max: 7 * DAY,        color: "#5e2f17" },
+  { name: "This month",     max: 31 * DAY,       color: "#7d3d1c" },
+  { name: "Last 6 months",  max: 183 * DAY,      color: "#a24c22" },
+  { name: "Last year",      max: 366 * DAY,      color: "#c95d28" },
+  { name: "1–2 years",      max: 731 * DAY,      color: "#e7783f" },
+  { name: "2–5 years",      max: 1827 * DAY,     color: "#f39d6c" },
+  { name: "5+ years",       max: Infinity,       color: "#f9c4a0" },
+];
+const REST_COLOR = "#8a93a3", FREE_COLOR = "#b8c4d6";
+
+// ---------- helpers ----------
+const COPY_ICON = `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5.5" y="5.5" width="8" height="8.5" rx="1.5"/><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3.5V10A1.5 1.5 0 0 0 4 11.5h1.5"/></svg>`;
+const $ = (id) => document.getElementById(id);
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function fmtSize(b) {
+  if (!b || b < 0) return "0 B";
+  if (b < 1024) return b + " B";
+  const u = ["KB", "MB", "GB", "TB", "PB"];
+  let v = b / 1024, i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + " " + u[i];
+}
+function fmtNum(n) { return Number(n || 0).toLocaleString(); }
+function fmtDate(ms) { return ms > 0 ? new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "unknown"; }
+function fmtDateTime(ms) { return new Date(ms).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
+function fmtAgo(ms) {
+  if (!(ms > 0)) return "";
+  const d = (Date.now() - ms) / DAY;
+  if (d < 1) return "today";
+  if (d < 2) return "yesterday";
+  if (d < 31) return Math.floor(d) + " days ago";
+  if (d < 365) { const m = Math.floor(d / 30.4); return m + (m === 1 ? " month ago" : " months ago"); }
+  const y = d / 365.25;
+  return (y < 10 ? y.toFixed(1).replace(/\.0$/, "") : Math.floor(y)) + " years ago";
+}
+function fmtElapsed(ms) { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function pct(a, b) { if (!b) return "0%"; const p = a / b * 100; return (p >= 10 || p === 0 ? p.toFixed(0) : p < 0.1 ? "<0.1" : p.toFixed(1)) + "%"; }
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+const rgbaCache = new Map();
+function rgba(hex, a) {
+  const k = hex + a; let v = rgbaCache.get(k);
+  if (!v) { const [r, g, b] = hexRgb(hex); v = `rgba(${r},${g},${b},${a})`; rgbaCache.set(k, v); }
+  return v;
+}
+function mix(hex, other, t) {
+  const a = hexRgb(hex), b = hexRgb(other);
+  return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+function ageIndex(ms) {
+  if (!(ms > 0)) return -1;
+  const age = Date.now() - ms;
+  for (let i = 0; i < AGES.length; i++) if (age < AGES[i].max) return i;
+  return AGES.length - 1;
+}
+function dominantCat(cat) {
+  if (!cat) return 9;
+  let best = 9, bv = 0;
+  for (let i = 0; i < cat.length; i++) if (cat[i] > bv) { bv = cat[i]; best = i; }
+  return best;
+}
+
+function demoApi(path) {
+  const u = new URL(path, location.href), q = u.searchParams, id = +(q.get("id") || 0), d = DEMO_DATA;
+  switch (u.pathname.slice(u.pathname.lastIndexOf("/api/"))) {
+    case "/api/info": return { state: "done", saved: false, drives: d.drives };
+    case "/api/status": return { state: "done", save: "saved" };
+    case "/api/view": if (!d.views[id]) throw new Error("not in the demo"); return d.views[id];
+    case "/api/top": return d.tops[id] || [];
+    case "/api/path": {
+      const base = d.views[id].path, file = q.get("file");
+      return { path: file ? base.replace(/\\$/, "") + "\\" + file : base };
+    }
+    default: return { ok: true };
+  }
+}
+
+async function api(path) {
+  if (DEMO) return demoApi(path);
+  let r;
+  try { r = await fetch(path, { headers: { "X-Token": TOKEN }, cache: "no-store" }); }
+  catch (e) { lostConnection(); throw e; }
+  let j = {};
+  try { j = await r.json(); } catch (e) { }
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("on"), 2600);
+}
+
+// ---------- state ----------
+const S = {
+  view: null,          // current folder JSON from the engine
+  balls: [], groups: [], order: [],
+  W: 0, H: 0, dpr: 1, k: 1, minR: 2.5,
+  hover: null,         // {ball, group}
+  selected: null,      // ball
+  highlight: null,     // index into CATS or AGES
+  colorMode: "type",
+  drag: null, down: null,
+  mouse: { x: -1, y: -1, inside: false },
+  top: [], navToken: 0, pendingSelect: null,
+  info: null, polling: false,
+};
+
+const cv = $("cv"), ctx = cv.getContext("2d");
+
+// ---------- building a view ----------
+function unitSize(it) { return it.size; }
+
+function makeBall(item, kind, size, g) {
+  return { item, kind, size, g, x: 0, y: 0, vx: 0, vy: 0, r: 0, tr: 0, inv: 1, born: 0, lbl: null };
+}
+
+function buildWorld(v) {
+  S.balls = []; S.groups = []; S.selected = null; S.hover = null; S.highlight = null;
+  if (!v) return;
+  let total = 0;
+  for (const it of v.items) total += unitSize(it, v.isRoot);
+  if (total <= 0) { S.k = 1; renderLegend(); return; }
+  let minR = 2.5, tries = 0;
+  for (;;) {
+    buildBalls(v, total, minR);
+    if (S.balls.length <= 1600 || tries++ > 6) break;
+    minR *= 1.35;
+  }
+  S.minR = minR;
+  layoutStart();
+}
+
+function buildBalls(v, total, minR) {
+  const fill = FILL;
+  S.k = fill * S.W * S.H / (Math.PI * total);
+  const rOf = (s) => Math.sqrt(Math.max(0, s) * S.k);
+  const balls = [], groups = [];
+  let looseRestN = 0, looseRestS = 0;
+  for (const it of v.items) {
+    if (it.t === "d" && it.kids && it.kids.length) {
+      if (rOf(unitSize(it, v.isRoot)) < minR * 1.6) { looseRestN += 1; looseRestS += it.size; continue; }
+      const g = { item: it, balls: [], cx: 0, cy: 0, R: 0, idx: groups.length };
+      let restN = 0, restS = 0;
+      for (const kid of it.kids) {
+        if (kid.t === "o") { restN += kid.n; restS += kid.size; continue; }
+        if (rOf(kid.size) < minR) { restN += 1; restS += kid.size; continue; }
+        g.balls.push(makeBall(kid, kid.t === "f" ? "f" : "d", kid.size, g.idx));
+      }
+      if (restS > 0 && rOf(restS) >= minR * 0.8) {
+        g.balls.push(makeBall({ t: "o", n: restN, size: restS, what: "items" }, "o", restS, g.idx));
+      }
+      if (!g.balls.length) { // everything inside was tiny: show the folder as one bubble
+        balls.push(makeBall(it, "d", it.size, -1));
+        continue;
+      }
+      for (const b of g.balls) balls.push(b);
+      groups.push(g);
+    } else {
+      if (it.size <= 0 || rOf(it.size) < minR) {
+        looseRestN += it.t === "o" ? it.n : 1; looseRestS += Math.max(0, it.size); continue;
+      }
+      balls.push(makeBall(it, it.t === "f" ? "f" : it.t === "o" ? "o" : "d", it.size, -1));
+    }
+  }
+  if (looseRestS > 0 && rOf(looseRestS) >= minR) {
+    balls.push(makeBall({ t: "o", n: looseRestN, size: looseRestS, what: "items" }, "o", looseRestS, -1));
+  }
+  for (const b of balls) {
+    b.tr = Math.max(minR * 0.8, rOf(b.size));
+    b.inv = 1 / Math.max(16, b.tr * b.tr);
+  }
+  balls.sort((a, b) => b.tr - a.tr); // draw big first, small on top
+  S.balls = balls; S.groups = groups;
+  S.order = balls.slice();
+}
+
+function layoutStart() {
+  const { W, H } = S, cx = W / 2, cy = (H - 22) / 2;
+  const ax = Math.sqrt(W / H), ay = Math.sqrt(H / W);
+  // units: whole groups and loose bubbles, biggest nearest the middle
+  const units = [];
+  for (const g of S.groups) {
+    let a = 0; for (const b of g.balls) a += Math.PI * (b.tr + 2) * (b.tr + 2);
+    units.push({ g, area: a * 1.15 });
+  }
+  for (const b of S.balls) if (b.g < 0) units.push({ b, area: Math.PI * (b.tr + 3) * (b.tr + 3) });
+  units.sort((a, b) => b.area - a.area);
+  let cum = 0;
+  units.forEach((u, i) => {
+    const rho = Math.sqrt((cum + u.area * 0.5) / Math.PI) * 1.08;
+    cum += u.area;
+    const th = i * 2.39996 + 0.6;
+    const ux = cx + Math.cos(th) * rho * ax, uy = cy + Math.sin(th) * rho * ay;
+    if (u.b) { u.b.x = ux; u.b.y = uy; }
+    else {
+      const mem = u.g.balls.slice().sort((a, b) => b.tr - a.tr);
+      let c2 = 0;
+      mem.forEach((b, j) => {
+        const a = Math.PI * (b.tr + 1.5) * (b.tr + 1.5);
+        const r2 = Math.sqrt((c2 + a * 0.5) / Math.PI) * 1.05;
+        c2 += a;
+        const t2 = j * 2.39996;
+        b.x = ux + Math.cos(t2) * r2; b.y = uy + Math.sin(t2) * r2;
+      });
+    }
+  });
+  const now = performance.now();
+  S.balls.forEach((b, i) => { b.r = 0; b.vx = 0; b.vy = 0; b.born = now + Math.min(320, i * 1.2); });
+}
+
+function rescale(oldW, oldH) {
+  if (!S.view || !S.balls.length) return;
+  let total = 0;
+  for (const it of S.view.items) total += unitSize(it, S.view.isRoot);
+  S.k = FILL * S.W * S.H / (Math.PI * total);
+  for (const b of S.balls) {
+    b.tr = Math.max(S.minR * 0.8, Math.sqrt(b.size * S.k));
+    b.inv = 1 / Math.max(16, b.tr * b.tr);
+    if (b.r > 0 && performance.now() > b.born + 600) b.r = b.tr;
+    if (oldW > 0 && oldH > 0) { b.x *= S.W / oldW; b.y *= S.H / oldH; }
+  }
+}
+
+// ---------- physics ----------
+const FILL = 0.35;
+const GRAV = 2.4, COHESION = 7.5, DAMPING = 2.6, BOUNCE = 0.18, HULL = 7;
+
+function easeOut(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); }
+
+function step(dt, now) {
+  const { W, H } = S, cx = W / 2, cy = (H - 22) / 2;
+  const gy = GRAV, gx = GRAV * (H / W) * (H / W);
+  for (const g of S.groups) {
+    let m = 0, x = 0, y = 0;
+    for (const b of g.balls) { const w = b.tr * b.tr + 1; m += w; x += b.x * w; y += b.y * w; }
+    g.cx = x / m; g.cy = y / m;
+  }
+  const damp = Math.exp(-DAMPING * dt);
+  for (const b of S.balls) {
+    const t = (now - b.born) / 600;
+    b.r = t <= 0 ? 0 : b.tr * easeOut(t);
+    if (S.drag && S.drag.ball === b) continue;
+    let ax = -gx * (b.x - cx), ay = -gy * (b.y - cy);
+    if (b.g >= 0) { const g = S.groups[b.g]; ax += COHESION * (g.cx - b.x); ay += COHESION * (g.cy - b.y); }
+    b.vx = (b.vx + ax * dt) * damp;
+    b.vy = (b.vy + ay * dt) * damp;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+  }
+  collide();
+  walls();
+}
+
+function collide() {
+  const o = S.order, n = o.length;
+  // keep sorted by left edge (insertion sort: nearly sorted every step)
+  for (let i = 1; i < n; i++) {
+    const b = o[i], key = b.x - b.r;
+    let j = i - 1;
+    while (j >= 0 && o[j].x - o[j].r > key) { o[j + 1] = o[j]; j--; }
+    o[j + 1] = b;
+  }
+  const PADMAX = 8;
+  for (let i = 0; i < n; i++) {
+    const a = o[i];
+    if (a.r <= 0) continue;
+    const reach = a.x + a.r + PADMAX;
+    for (let j = i + 1; j < n; j++) {
+      const b = o[j];
+      if (b.x - b.r > reach) break;
+      if (b.r <= 0) continue;
+      const pad = a.g === b.g ? (a.g < 0 ? 2.5 : 1.2) : (a.g < 0 || b.g < 0 ? 6 : 8);
+      const min = a.r + b.r + pad;
+      const dy = b.y - a.y;
+      if (dy >= min || dy <= -min) continue;
+      const dx = b.x - a.x, d2 = dx * dx + dy * dy;
+      if (d2 >= min * min) continue;
+      let d = Math.sqrt(d2), nx, ny;
+      if (d < 1e-6) { const ang = Math.random() * TAU; nx = Math.cos(ang); ny = Math.sin(ang); d = 0; }
+      else { nx = dx / d; ny = dy / d; }
+      const ia = (S.drag && S.drag.ball === a) ? 0 : a.inv;
+      const ib = (S.drag && S.drag.ball === b) ? 0 : b.inv;
+      const sum = ia + ib;
+      if (sum === 0) continue;
+      const corr = (min - d) * 0.75 / sum;
+      a.x -= nx * corr * ia; a.y -= ny * corr * ia;
+      b.x += nx * corr * ib; b.y += ny * corr * ib;
+      const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+      if (rv < 0) {
+        const jj = -(1 + BOUNCE) * rv / sum;
+        a.vx -= jj * ia * nx; a.vy -= jj * ia * ny;
+        b.vx += jj * ib * nx; b.vy += jj * ib * ny;
+      }
+    }
+  }
+}
+
+function walls() {
+  const { W, H } = S, m = 6;
+  for (const b of S.balls) {
+    const r = Math.min(b.r, Math.min(W, H) / 2 - m);
+    if (b.x < r + m) { b.x = r + m; if (b.vx < 0) b.vx *= -0.4; }
+    else if (b.x > W - r - m) { b.x = W - r - m; if (b.vx > 0) b.vx *= -0.4; }
+    if (b.y < r + m) { b.y = r + m; if (b.vy < 0) b.vy *= -0.4; }
+    else if (b.y > H - r - m - 22) { b.y = Math.max(r + m, H - r - m - 22); if (b.vy > 0) b.vy *= -0.4; }
+  }
+}
+
+// ---------- drawing ----------
+let hullCanvas = null;
+function hullLayer() {
+  if (!hullCanvas) hullCanvas = document.createElement("canvas");
+  if (hullCanvas.width !== cv.width || hullCanvas.height !== cv.height) { hullCanvas.width = cv.width; hullCanvas.height = cv.height; }
+  return hullCanvas;
+}
+const spriteCache = new Map();
+function sprite(col) {
+  let s = spriteCache.get(col);
+  if (s) return s;
+  const N = 160;
+  s = document.createElement("canvas"); s.width = s.height = N;
+  const x = s.getContext("2d");
+  paintGloss(x, N / 2, N / 2, N / 2 - 0.75, col);
+  spriteCache.set(col, s);
+  return s;
+}
+function paintGloss(c, x, y, r, col) {
+  const g = c.createRadialGradient(x - r * 0.32, y - r * 0.38, r * 0.05, x, y, r);
+  g.addColorStop(0, mix(col, "#ffffff", 0.42));
+  g.addColorStop(0.5, col);
+  g.addColorStop(1, mix(col, "#000000", 0.38));
+  c.fillStyle = g;
+  c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+}
+
+function colorOf(b) {
+  if (b.kind === "o") return REST_COLOR;
+  if (b.kind === "free") return FREE_COLOR;
+  if (S.colorMode === "age") {
+    const i = ageIndex(b.kind === "f" ? b.item.mtime : b.item.newest);
+    return i < 0 ? CATS[9].color : AGES[i].color;
+  }
+  return CATS[b.kind === "f" ? b.item.cat : dominantCat(b.item.cat)].color;
+}
+
+function alphaOf(b) {
+  const h = S.highlight;
+  if (h === null) return 1;
+  if (b.kind === "o" || b.kind === "free") return 0.15;
+  if (S.colorMode === "age") {
+    const i = ageIndex(b.kind === "f" ? b.item.mtime : b.item.newest);
+    return i === h ? 1 : 0.13;
+  }
+  if (b.kind === "f") return b.item.cat === h ? 1 : 0.13;
+  const share = b.item.size > 0 && b.item.cat ? b.item.cat[h] / b.item.size : 0;
+  return 0.12 + 0.88 * Math.pow(clamp(share, 0, 1), 0.85);
+}
+
+function folderGlyph(x, y, s, col) {
+  const w = s * 2, h = s * 1.5, l = x - s, t = y - h / 2;
+  ctx.beginPath();
+  ctx.moveTo(l, t + h * 0.2);
+  ctx.lineTo(l, t + h); ctx.lineTo(l + w, t + h); ctx.lineTo(l + w, t + h * 0.2);
+  ctx.lineTo(l + w * 0.47, t + h * 0.2); ctx.lineTo(l + w * 0.38, t); ctx.lineTo(l, t);
+  ctx.closePath();
+  ctx.fillStyle = col; ctx.fill();
+}
+
+function drawBall(b, now) {
+  const r = b.r;
+  if (r < 0.4) return;
+  const a = alphaOf(b);
+  ctx.globalAlpha = a;
+  const col = colorOf(b);
+  if (b.kind === "f") {
+    if (r > 70) paintGloss(ctx, b.x, b.y, r, col);
+    else ctx.drawImage(sprite(col), b.x - r, b.y - r, r * 2, r * 2);
+  } else if (b.kind === "d") {
+    ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, TAU);
+    ctx.fillStyle = rgba(col, 0.2); ctx.fill();
+    const lw = clamp(r * 0.085, 1.2, 4.5);
+    ctx.lineWidth = lw; ctx.strokeStyle = col;
+    ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(0.5, r - lw / 2), 0, TAU); ctx.stroke();
+    if (r > 9) {
+      ctx.globalAlpha = a * 0.45; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(b.x, b.y, r * 0.72, 0, TAU); ctx.stroke();
+      ctx.globalAlpha = a;
+    }
+    if (r > 11 && !b.labelShown) { ctx.globalAlpha = a * 0.85; folderGlyph(b.x, b.y, Math.min(r * 0.32, 22), col); ctx.globalAlpha = a; }
+  } else {
+    // "many small items" and free space: dashed outline
+    ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(0.5, r - 0.75), 0, TAU);
+    ctx.fillStyle = rgba(col, b.kind === "free" ? 0.05 : 0.08); ctx.fill();
+    ctx.setLineDash(r > 12 ? [5, 4] : [2, 2]);
+    ctx.lineWidth = 1.5; ctx.strokeStyle = rgba(col, 0.75); ctx.stroke();
+    ctx.setLineDash([]);
+    if (r > 11 && !b.labelShown) {
+      ctx.fillStyle = rgba(col, 0.95);
+      ctx.font = `600 ${clamp(r * 0.38, 9, 15)}px system-ui, "Segoe UI", sans-serif`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(b.kind === "free" ? "free" : "+" + shortNum(b.item.n), b.x, b.y);
+    }
+  }
+  const isHover = S.hover && S.hover.ball === b, isSel = S.selected === b;
+  if (isHover || isSel) {
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = isSel ? 2.5 : 2;
+    ctx.strokeStyle = isSel ? "#ffffff" : "rgba(255,255,255,0.85)";
+    ctx.beginPath(); ctx.arc(b.x, b.y, r + 2.5, 0, TAU); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function shortNum(n) { return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : String(n); }
+
+function ballName(b) {
+  if (b.kind === "o") return `${fmtNum(b.item.n)} smaller ${b.item.what === "folders" ? "folders" : b.item.what === "files" ? "files" : "items"}`;
+  if (b.kind === "free") return "Free space";
+  return b.item.name;
+}
+
+function fitText(text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ctx.measureText(text.slice(0, mid) + "…").width <= maxW) lo = mid; else hi = mid - 1;
+  }
+  return lo > 0 ? text.slice(0, lo) + "…" : "";
+}
+
+function drawLabels() {
+  const rects = [];
+  const free = (x, y, w, h) => {
+    for (const r of rects) if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y) return false;
+    rects.push({ x, y, w, h }); return true;
+  };
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  // folder clusters first: a name tag sitting on the top edge of each cluster
+  const gs = S.groups.slice().sort((a, b) => b.item.size - a.item.size);
+  const hovered = S.hover && S.hover.group;
+  if (hovered) { gs.splice(gs.indexOf(hovered), 1); gs.unshift(hovered); }
+  let tags = 0;
+  for (const g of gs) {
+    if (!g.balls.length) continue;
+    if (g !== hovered && (g.R < 34 || tags >= 24)) continue;
+    tags++;
+    let topB = null, botB = null;
+    for (const b of g.balls) {
+      if (b.r <= 0) continue;
+      if (!topB || b.y - b.r < topB.y - topB.r) topB = b;
+      if (!botB || b.y + b.r > botB.y + botB.r) botB = b;
+    }
+    if (!topB) continue;
+    const name = chainName(g.item), size = fmtSize(g.item.size);
+    ctx.font = `650 12.5px system-ui, "Segoe UI", sans-serif`;
+    const t = fitText(name, Math.max(70, Math.min(320, g.R * 2)));
+    if (!t) continue;
+    const tw = ctx.measureText(t).width;
+    ctx.font = `11.5px system-ui, "Segoe UI", sans-serif`;
+    const sw = ctx.measureText(size).width;
+    const w = tw + sw + 24, h = 22;
+    // try the top edge first, then the bottom edge, then the middle
+    const spots = [[topB.x, topB.y - topB.r - HULL], [botB.x, botB.y + botB.r + HULL], [g.cx, g.cy]];
+    let cxL = 0, cyL = 0, ok = false;
+    for (const [sx, sy] of spots) {
+      cxL = clamp(sx, w / 2 + 4, S.W - w / 2 - 4);
+      cyL = clamp(sy, h / 2 + 4, S.H - h / 2 - 30);
+      if (free(cxL - w / 2, cyL - h / 2, w, h)) { ok = true; break; }
+    }
+    if (!ok) continue;
+    const x = cxL - w / 2, y = cyL - h / 2;
+    const hot = S.hover && S.hover.group === g;
+    ctx.fillStyle = hot ? "#2a3344" : "#1b212c";
+    ctx.strokeStyle = hot ? "#6b7c99" : "#3a4558";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 11); ctx.fill(); ctx.stroke();
+    ctx.textAlign = "left";
+    ctx.font = `650 12.5px system-ui, "Segoe UI", sans-serif`; ctx.fillStyle = "#eef1f6";
+    ctx.fillText(t, x + 10, cyL + 0.5);
+    ctx.font = `11.5px system-ui, "Segoe UI", sans-serif`; ctx.fillStyle = "#9aa3b2";
+    ctx.fillText(size, x + 15 + tw, cyL + 0.5);
+    ctx.textAlign = "center";
+  }
+  // then names inside big bubbles
+  for (const b of S.balls) {
+    b.labelShown = false;
+    const need = b.g < 0 ? 26 : 36;
+    if (b.r < need) continue;
+    const fs = clamp(b.r / 5, 10.5, 15);
+    ctx.font = `600 ${fs}px system-ui, "Segoe UI", sans-serif`;
+    const t = fitText(ballName(b), b.r * 1.62);
+    if (!t) continue;
+    const w = Math.min(b.r * 1.62, ctx.measureText(t).width), h = fs * 2.5;
+    const yOff = b.kind === "d" ? fs * 0.2 : 0;
+    if (!free(b.x - w / 2, b.y - h / 2 + yOff, w, h)) continue;
+    b.labelShown = true;
+    ctx.globalAlpha = alphaOf(b);
+    ctx.lineWidth = 2.2; ctx.strokeStyle = "rgba(0,0,0,0.38)";
+    ctx.strokeText(t, b.x, b.y - fs * 0.55 + yOff);
+    ctx.fillStyle = "#ffffff"; ctx.fillText(t, b.x, b.y - fs * 0.55 + yOff);
+    ctx.font = `${fs - 1.5}px system-ui, "Segoe UI", sans-serif`;
+    const st = fmtSize(b.size);
+    ctx.strokeText(st, b.x, b.y + fs * 0.7 + yOff);
+    ctx.fillStyle = "rgba(255,255,255,0.78)"; ctx.fillText(st, b.x, b.y + fs * 0.7 + yOff);
+    if (b.kind === "d" && b.r > 46) { ctx.globalAlpha *= 0.85; folderGlyph(b.x, b.y - fs * 1.9, fs * 0.55, colorOf(b)); }
+    ctx.globalAlpha = 1;
+  }
+}
+
+function draw(now) {
+  const { W, H, dpr } = S;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  // soft "cell" behind each folder cluster: union of padded circles with an outline
+  const L = hullLayer();
+  const hc = L.getContext("2d");
+  hc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  hc.clearRect(0, 0, W, H);
+  for (const g of S.groups) {
+    let R = 0;
+    for (const b of g.balls) {
+      const d = Math.hypot(b.x - g.cx, b.y - g.cy) + b.r;
+      if (d > R) R = d;
+    }
+    g.R = R;
+    const hot = S.hover && S.hover.group === g;
+    for (const pass of [0, 1]) {
+      hc.beginPath();
+      for (const b of g.balls) {
+        if (b.r <= 0) continue;
+        const rr = b.r + HULL + (pass === 0 ? 1.4 : 0);
+        hc.moveTo(b.x + rr, b.y); hc.arc(b.x, b.y, rr, 0, TAU);
+      }
+      hc.fillStyle = pass === 0 ? (hot ? "#5a6a86" : "#323b4c") : (hot ? "#232b3a" : "#1a1f2a");
+      hc.fill();
+    }
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 0.85;
+  ctx.drawImage(L, 0, 0);
+  ctx.restore();
+  // labels are decided first so bubbles under a label skip their own icon
+  for (const b of S.balls) drawBall(b, now);
+  drawLabels();
+}
+
+let last = performance.now(), acc = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  acc += dt;
+  const h = 1 / 120;
+  let steps = 0;
+  while (acc >= h && steps < 6) { step(h, now); acc -= h; steps++; }
+  if (steps === 6) acc = 0;
+  if (S.drag) dragFollow();
+  draw(now);
+  requestAnimationFrame(frame);
+}
+
+// ---------- canvas sizing ----------
+function resize() {
+  const r = $("stage").getBoundingClientRect();
+  const oldW = S.W, oldH = S.H;
+  S.W = Math.max(200, r.width); S.H = Math.max(200, r.height);
+  S.dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(S.W * S.dpr); cv.height = Math.round(S.H * S.dpr);
+  if (oldW && (oldW !== S.W || oldH !== S.H)) rescale(oldW, oldH);
+}
+new ResizeObserver(resize).observe($("stage"));
+
+// ---------- mouse ----------
+function pick(x, y) {
+  for (let i = S.balls.length - 1; i >= 0; i--) {
+    const b = S.balls[i];
+    const dx = x - b.x, dy = y - b.y;
+    if (b.r > 0 && dx * dx + dy * dy <= (b.r + 1) * (b.r + 1)) return { ball: b, group: b.g >= 0 ? S.groups[b.g] : null };
+  }
+  for (const g of S.groups) for (const b of g.balls) {
+    const dx = x - b.x, dy = y - b.y, rr = b.r + HULL;
+    if (dx * dx + dy * dy <= rr * rr) return { ball: null, group: g };
+  }
+  return null;
+}
+function localXY(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+
+cv.addEventListener("mousemove", (e) => {
+  const [x, y] = localXY(e);
+  S.mouse.x = x; S.mouse.y = y; S.mouse.inside = true;
+  if (S.down && !S.drag) {
+    if (Math.hypot(x - S.down.x, y - S.down.y) > 5 && S.down.hit && S.down.hit.ball) {
+      const b = S.down.hit.ball;
+      S.drag = { ball: b, ox: x - b.x, oy: y - b.y, hist: [] };
+      cv.className = "grab"; hideTip();
+    }
+  }
+  if (S.drag) { S.drag.hist.push([x, y, performance.now()]); if (S.drag.hist.length > 6) S.drag.hist.shift(); return; }
+  setHover(pick(x, y), e);
+});
+cv.addEventListener("mouseleave", () => { S.mouse.inside = false; if (!S.drag) setHover(null); });
+cv.addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return;
+  const [x, y] = localXY(e);
+  S.down = { x, y, hit: pick(x, y) };
+});
+window.addEventListener("mouseup", (e) => {
+  if (e.button !== 0 || !S.down) return;
+  if (S.drag) {
+    const b = S.drag.ball, h = S.drag.hist;
+    if (h.length >= 2) {
+      const a = h[0], z = h[h.length - 1], dt = Math.max(0.016, (z[2] - a[2]) / 1000);
+      b.vx = clamp((z[0] - a[0]) / dt, -2500, 2500); b.vy = clamp((z[1] - a[1]) / dt, -2500, 2500);
+    }
+    S.drag = null; cv.className = "";
+  } else {
+    const [x, y] = localXY(e);
+    if (e.target === cv) clickAt(pick(x, y));
+  }
+  S.down = null;
+});
+cv.addEventListener("contextmenu", (e) => { e.preventDefault(); goUp(); });
+window.addEventListener("keydown", (e) => {
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+  if ($("overlay").classList.contains("show")) return;
+  if (e.key === "Backspace" || e.key === "Escape") { e.preventDefault(); if (S.selected && e.key === "Escape") { S.selected = null; renderDetails(); } else goUp(); }
+});
+window.addEventListener("mouseup", (e) => { if (e.button === 3) goUp(); });
+
+function dragFollow() {
+  const d = S.drag, b = d.ball;
+  b.x = S.mouse.x - d.ox; b.y = S.mouse.y - d.oy; b.vx = 0; b.vy = 0;
+}
+
+function setHover(h, e) {
+  const prev = S.hover;
+  S.hover = h;
+  cv.className = h ? "pointer" : "";
+  if (h && e) showTip(h, e); else hideTip();
+  if ((prev && prev.ball) !== (h && h.ball) || (prev && prev.group) !== (h && h.group)) renderDetails();
+}
+
+function tipFor(h) {
+  const b = h.ball;
+  if (!b) {
+    const gi = h.group.item;
+    const extra = gi.drive && gi.total ? ` · ${fmtSize(gi.free)} free` : "";
+    return `<b>${esc(chainName(gi))}</b><span>${gi.drive ? "Drive" : "Folder"} · ${fmtSize(gi.size)}${extra} · click to open</span>`;
+  }
+  const inG = b.g >= 0 ? chainName(S.groups[b.g].item) : null;
+  let line;
+  if (b.kind === "f") line = `${CATS[b.item.cat].one} · ${fmtSize(b.size)} · ${fmtAgo(b.item.mtime) || "date unknown"}`;
+  else if (b.kind === "d") line = `${b.item.drive ? "Drive" : "Folder"} · ${fmtSize(b.size)} · ${fmtNum(b.item.files)} files`;
+  else if (b.kind === "free") line = `${fmtSize(b.size)} free on ${esc(b.driveName || "this drive")}`;
+  else line = `${fmtSize(b.size)} together${inG ? " · click to open the folder" : ""}`;
+  return `<b>${esc(ballName(b))}</b><span>${line}${inG && b.kind !== "free" ? `<br>in ${esc(inG)}` : ""}</span>`;
+}
+function showTip(h, e) {
+  const tip = $("tip"), st = $("stage").getBoundingClientRect();
+  tip.innerHTML = tipFor(h);
+  tip.classList.add("on");
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let x = e.clientX - st.left + 16, y = e.clientY - st.top + 16;
+  if (x + tw > st.width - 8) x = e.clientX - st.left - tw - 12;
+  if (y + th > st.height - 8) y = e.clientY - st.top - th - 12;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+function hideTip() { $("tip").classList.remove("on"); }
+
+function clickAt(h) {
+  if (!h) { if (S.selected) { S.selected = null; renderDetails(); } return; }
+  const b = h.ball;
+  if (!b) { navigate(targetId(h.group.item)); return; }
+  if (b.kind === "d" && b.item.id !== undefined) { navigate(b.item.id); return; }
+  if (b.kind === "o" && h.group) { navigate(targetId(h.group.item)); return; }
+  S.selected = b;
+  renderDetails();
+}
+
+function goUp() {
+  const v = S.view;
+  if (!v || v.crumbs.length < 2) return;
+  navigate(v.crumbs[v.crumbs.length - 2].id);
+}
+
+// ---------- side panel ----------
+function targetId(it) { return it.kidsOf !== undefined ? it.kidsOf : it.id; }
+function chainName(it) {
+  if (!it.via || !it.via.length) return it.name;
+  return it.via.length === 1 ? `${it.name} › ${it.via[0]}` : `${it.name} › … › ${it.via[it.via.length - 1]}`;
+}
+function folderIdOf(b) { return b.g >= 0 ? targetId(S.groups[b.g].item) : S.view.id; }
+function folderNameOf(b) { return b.g >= 0 ? chainName(S.groups[b.g].item) : S.view.name; }
+
+function catMeter(cat, size) {
+  if (!cat || !size) return "";
+  const parts = cat.map((v, i) => ({ v, i })).filter(p => p.v > 0).sort((a, b) => b.v - a.v);
+  return `<div class="meter" title="Mix of file types">${parts.map(p =>
+    `<i style="width:${(p.v / size * 100).toFixed(2)}%;background:${CATS[p.i].color}" title="${esc(CATS[p.i].name)}: ${fmtSize(p.v)}"></i>`).join("")}</div>`;
+}
+
+function renderDetails() {
+  const box = $("details"), v = S.view;
+  if (!v) { box.innerHTML = ""; return; }
+  const h = S.hover;
+  let b = h && h.ball ? h.ball : (h && h.group ? null : S.selected);
+  let html = "";
+  if (h && !h.ball && h.group) b = null;
+  const groupItem = h && !h.ball && h.group ? h.group.item : null;
+  if (b && b.kind === "f") {
+    const it = b.item, c = CATS[it.cat];
+    html = `<div class="d-kind"><span class="swatch" style="background:${c.color}"></span>${esc(c.one)}</div>
+      <div class="d-name">${esc(it.name)}</div>
+      <div class="d-where">in ${esc(folderNameOf(b))}</div>
+      <div class="d-size">${fmtSize(it.size)}</div>
+      <div class="d-share">${pct(it.size, v.size)} of ${esc(v.name)}</div>
+      <dl class="facts"><dt>Last changed</dt><dd>${fmtDate(it.mtime)}${it.mtime > 0 ? " · " + fmtAgo(it.mtime) : ""}</dd></dl>
+      <div class="actions"><button class="btn" data-open-file="${folderIdOf(b)}" data-name="${esc(it.name)}">Show in Explorer</button><button class="btn icon" title="Copy file path" data-copy-file="${folderIdOf(b)}" data-name="${esc(it.name)}">${COPY_ICON}</button></div>`;
+  } else if (b && b.kind === "o") {
+    html = `<div class="d-kind"><span class="swatch ring" style="border-color:${REST_COLOR};border-style:dashed"></span>Bundle of small items</div>
+      <div class="d-name">${esc(ballName(b))}</div>
+      <div class="d-where">in ${esc(folderNameOf(b))}</div>
+      <div class="d-size">${fmtSize(b.size)}</div>
+      <div class="d-share">${pct(b.size, v.size)} of ${esc(v.name)}</div>
+      <p class="muted">Too small to show one by one at this zoom.${b.g >= 0 ? " Open the folder to see them." : ""}</p>
+      ${b.g >= 0 ? `<div class="actions"><button class="btn" data-nav="${folderIdOf(b)}">Open folder</button></div>` : ""}`;
+  } else if (b && b.kind === "free") {
+    html = `<div class="d-kind"><span class="swatch ring" style="border-color:${FREE_COLOR};border-style:dashed"></span>Free space</div>
+      <div class="d-name">${esc(b.driveName || "")}</div>
+      <div class="d-size">${fmtSize(b.size)}</div>
+      <p class="muted">Empty space on this drive, shown for comparison.</p>`;
+  } else {
+    const it = (b && b.kind === "d") ? b.item : groupItem || v;
+    html = folderDetails(it, it === v);
+  }
+  box.innerHTML = html;
+}
+
+function folderDetails(it, isCurrent) {
+  const v = S.view;
+  const isRoot = isCurrent && v.isRoot;
+  const dc = dominantCat(it.cat);
+  let html = `<div class="d-kind"><span class="swatch ring" style="border-color:${isRoot ? "#9aa3b2" : CATS[dc].color}"></span>${isRoot ? "Everything scanned" : it.drive ? "Drive" : "Folder"}${isCurrent && !isRoot ? " · you are here" : ""}</div>
+    <div class="d-name">${esc(isCurrent ? it.name : chainName(it))}</div>`;
+  if (isCurrent && !isRoot) html += `<div class="d-where">${esc(v.path)}</div>`;
+  html += `<div class="d-size">${fmtSize(it.size)}</div>`;
+  if (!isCurrent && !it.drive) html += `<div class="d-share">${pct(it.size, v.size)} of ${esc(v.name)}</div>`;
+  else if (it.drive && it.total) html += `<div class="d-share">${fmtSize(it.free)} free of ${fmtSize(it.total)}</div>`;
+  else if (isRoot) html += `<div class="d-share">${v.items.filter(x => x.drive).length} drive(s) · ${DEMO ? "made up for the demo" : "scanned " + fmtDateTime(v.scanDate)}</div>`;
+  html += catMeter(it.cat, it.size);
+  html += `<dl class="facts"><dt>Files</dt><dd>${fmtNum(it.files)}</dd><dt>Folders</dt><dd>${fmtNum(it.dirs)}</dd>
+    <dt>Last change</dt><dd>${fmtDate(it.newest)}${it.newest > 0 ? " · " + fmtAgo(it.newest) : ""}</dd></dl>`;
+  if (it.linked > 0) html += `<div class="note info">Also holds ${fmtSize(it.linked)} of extra links to files counted in another folder. They take no extra space, so they're not in the size.</div>`;
+  if (it.denied || it.deniedBelow) html += `<div class="note">Some folders in here couldn't be read (Windows protects them), so the real size may be a bit bigger.</div>`;
+  const btns = [];
+  if (!isCurrent) btns.push(`<button class="btn primary" data-nav="${targetId(it)}">Open</button>`);
+  if (!isRoot) btns.push(`<button class="btn" data-open-dir="${targetId(it)}">Show in Explorer</button>`,
+    `<button class="btn icon" title="Copy folder path" data-copy-dir="${targetId(it)}">${COPY_ICON}</button>`);
+  if (btns.length) html += `<div class="actions">${btns.join("")}</div>`;
+  return html;
+}
+
+$("details").addEventListener("click", (e) => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  if (t.dataset.nav !== undefined) navigate(+t.dataset.nav);
+  else if (t.dataset.openDir !== undefined) openInExplorer(+t.dataset.openDir);
+  else if (t.dataset.openFile !== undefined) openInExplorer(+t.dataset.openFile, t.dataset.name);
+  else if (t.dataset.copyDir !== undefined) copyPath(+t.dataset.copyDir);
+  else if (t.dataset.copyFile !== undefined) copyPath(+t.dataset.copyFile, t.dataset.name);
+});
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) { }
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { }
+  ta.remove();
+  return ok;
+}
+async function copyPath(id, file) {
+  let p;
+  try { p = (await api(`/api/path?id=${id}${file ? "&file=" + encodeURIComponent(file) : ""}`)).path; }
+  catch (e) { toast("Couldn't get the path: " + e.message); return; }
+  if (await copyText(p)) toast("Copied: " + p);
+  else toast("Couldn't copy. The path is: " + p);
+}
+
+async function openInExplorer(id, file) {
+  if (DEMO) { toast("This is the demo, so there's no File Explorer here. Download Disk Bubbles to look at your own PC."); return; }
+  try {
+    await api(`/api/open?id=${id}${file ? "&file=" + encodeURIComponent(file) : ""}`);
+    toast("Opened in File Explorer");
+  } catch (e) { toast("Couldn't open it: " + e.message); }
+}
+
+function renderLegend() {
+  const box = $("legend"), v = S.view;
+  if (!v) { box.innerHTML = ""; return; }
+  if (S.colorMode === "type") {
+    $("legendTitle").textContent = "What's in here";
+    const rows = CATS.map((c, i) => ({ c, i, v: v.cat ? v.cat[i] : 0 })).filter(r => r.v > 0).sort((a, b) => b.v - a.v);
+    const max = rows.length ? rows[0].v : 1;
+    box.innerHTML = rows.map(r => `<div class="legend-row ${S.highlight === r.i ? "on" : S.highlight !== null ? "off" : ""}" data-h="${r.i}">
+        <span class="swatch" style="background:${r.c.color}"></span><span>${esc(r.c.name)}</span><span class="v">${fmtSize(r.v)}</span>
+        <span class="bar"><i style="width:${(r.v / max * 100).toFixed(1)}%;background:${r.c.color}"></i></span></div>`).join("") +
+      `<p class="legend-help">Folders take the color of what fills them most. Click a type to light it up.</p>`;
+  } else {
+    $("legendTitle").textContent = "Last changed";
+    box.innerHTML = AGES.map((a, i) => `<div class="legend-row ${S.highlight === i ? "on" : S.highlight !== null ? "off" : ""}" data-h="${i}">
+        <span class="swatch" style="background:${a.color}"></span><span>${a.name}</span><span class="v"></span></div>`).join("") +
+      `<p class="legend-help">Brighter means older. Folders use their most recent change, so a bright folder hasn't been touched in a long time.</p>`;
+  }
+}
+$("legend").addEventListener("click", (e) => {
+  const row = e.target.closest(".legend-row");
+  if (!row) return;
+  const i = +row.dataset.h;
+  S.highlight = S.highlight === i ? null : i;
+  renderLegend();
+});
+
+$("colorMode").addEventListener("click", (e) => {
+  const bt = e.target.closest("button");
+  if (!bt) return;
+  S.colorMode = bt.dataset.mode;
+  S.highlight = null;
+  for (const x of $("colorMode").children) x.classList.toggle("on", x === bt);
+  renderLegend();
+});
+
+function renderTop() {
+  const ol = $("topList");
+  if (!S.top.length) { ol.innerHTML = `<li class="muted" style="cursor:default">No files here.</li>`; return; }
+  ol.innerHTML = S.top.map((f, i) => `<li data-i="${i}" title="${esc(f.dir)}">
+      <span class="swatch sw" style="background:${CATS[f.cat].color}"></span>
+      <span class="nm">${esc(f.name)}</span><span class="sz">${fmtSize(f.size)}</span>
+      <button class="ex" data-ex="${i}" title="Show in Explorer">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4.5h4l1.2 1.5H14v6.5H2z"/></svg></button>
+      <span class="dir">&lrm;${esc(f.dir)}&lrm;</span></li>`).join("");
+}
+$("topList").addEventListener("click", (e) => {
+  const ex = e.target.closest("[data-ex]");
+  if (ex) { const f = S.top[+ex.dataset.ex]; openInExplorer(f.dirId, f.name); return; }
+  const li = e.target.closest("li[data-i]");
+  if (!li) return;
+  const f = S.top[+li.dataset.i];
+  S.pendingSelect = { dirId: f.dirId, name: f.name };
+  if (f.dirId === S.view.id) applyPendingSelect(); else navigate(f.dirId);
+});
+$("topList").addEventListener("mouseover", (e) => {
+  const li = e.target.closest("li[data-i]");
+  if (!li) return;
+  const f = S.top[+li.dataset.i];
+  const b = findFileBall(f.dirId, f.name);
+  if (b) { S.hover = { ball: b, group: b.g >= 0 ? S.groups[b.g] : null }; }
+});
+$("topList").addEventListener("mouseleave", () => { if (!S.mouse.inside) { S.hover = null; renderDetails(); } });
+
+function findFileBall(dirId, name) {
+  for (const b of S.balls) if (b.kind === "f" && b.item.name === name && folderIdOf(b) === dirId) return b;
+  return null;
+}
+function applyPendingSelect() {
+  const p = S.pendingSelect;
+  S.pendingSelect = null;
+  if (!p) return;
+  const b = findFileBall(p.dirId, p.name);
+  if (b) { S.selected = b; renderDetails(); }
+}
+
+function renderCrumbs() {
+  const v = S.view, nav = $("crumbs");
+  nav.innerHTML = v.crumbs.map((c, i) => {
+    const last = i === v.crumbs.length - 1;
+    return (i ? `<span class="sep">›</span>` : "") +
+      `<button class="crumb ${last ? "here" : ""}" ${last ? "" : `data-id="${c.id}"`} title="${esc(c.name)}">${esc(c.name)}</button>`;
+  }).join("") + (v.isRoot ? "" : `<button class="crumb-copy" title="Copy folder path" data-copy-here="${v.id}">${COPY_ICON}</button>`);
+}
+$("crumbs").addEventListener("click", (e) => {
+  const cp = e.target.closest("[data-copy-here]");
+  if (cp) { copyPath(+cp.dataset.copyHere); return; }
+  const c = e.target.closest("[data-id]");
+  if (c) navigate(+c.dataset.id);
+});
+
+// ---------- navigation ----------
+async function navigate(id) {
+  const tok = ++S.navToken;
+  let v;
+  try { v = await api(`/api/view?id=${id}&kids=30&dirs=300&budget=1400`); }
+  catch (e) { toast("Couldn't open that folder: " + e.message); return; }
+  if (tok !== S.navToken) return;
+  S.view = v;
+  S.navCount = (S.navCount || 0) + 1;
+  if (S.navCount > 4) $("hint").style.opacity = "0";
+  hideTip();
+  buildWorld(v);
+  $("empty").style.display = v.size > 0 || (v.isRoot && v.items.length) ? "none" : "flex";
+  $("scanStamp").textContent = DEMO ? "Demo: made-up drives, not your PC" : "Scanned " + fmtDateTime(v.scanDate);
+  renderCrumbs(); renderDetails(); renderLegend();
+  S.top = []; $("topList").innerHTML = `<li class="muted" style="cursor:default">Looking…</li>`;
+  try {
+    const top = await api(`/api/top?id=${id}&n=40`);
+    if (tok !== S.navToken) return;
+    S.top = top; renderTop();
+  } catch (e) { $("topList").innerHTML = ""; }
+  setTimeout(applyPendingSelect, 50);
+}
+
+// ---------- start / progress screens ----------
+function showCard(id) {
+  $("overlay").classList.add("show");
+  for (const c of ["startCard", "progCard", "msgCard"]) $(c).classList.toggle("show", c === id);
+}
+function hideOverlay() { $("overlay").classList.remove("show"); }
+
+function deco() {
+  const box = $("deco");
+  const spots = [[0, 18, 46, 0], [40, 8, 30, 1], [66, 30, 22, 2], [88, 6, 34, 3], [118, 26, 18, 4], [134, 4, 26, 6], [158, 22, 14, 5]];
+  box.innerHTML = spots.map(([x, y, s, c], i) =>
+    `<i style="left:${x}px;top:${y}px;width:${s}px;height:${s}px;background:radial-gradient(circle at 35% 32%, ${mix(CATS[c].color, "#ffffff", .4)}, ${CATS[c].color} 55%, ${mix(CATS[c].color, "#000000", .35)});animation-delay:${-i * 0.7}s"></i>`).join("");
+}
+
+async function showStart() {
+  showCard("startCard");
+  $("btnBack").style.display = S.view ? "" : "none";
+  let info;
+  try { info = await api("/api/info"); } catch (e) { return; }
+  S.info = info;
+  const sb = $("savedBox");
+  sb.innerHTML = info.saved ? `<div class="saved"><div><b>Last scan: ${fmtDateTime(info.savedDate)}</b>Open it instantly, without scanning again.</div>
+      <button class="btn" id="btnLoad">Open last scan</button></div>` : "";
+  const list = $("driveList");
+  const drives = info.drives.filter(d => d.type !== "NoRootDirectory");
+  if (!drives.length) { list.innerHTML = `<div class="muted">No drives found.</div>`; return; }
+  list.innerHTML = drives.map((d, i) => {
+    const used = d.total - d.free, fixed = d.type === "Fixed";
+    const tag = !d.ready ? "not ready" : fixed ? "" : d.type === "Removable" ? "USB / removable" : d.type === "Network" ? "network" : d.type === "CDRom" ? "disc" : d.type.toLowerCase();
+    const label = (d.label || "Local Disk") + " (" + d.name + ")";
+    return `<label class="drive ${d.ready ? "" : "disabled"}">
+      <input type="checkbox" value="${esc(d.root)}" ${d.ready ? "" : "disabled"} ${d.ready && fixed ? "checked" : ""}>
+      <span class="dn">${esc(label)}${tag ? `<span class="tag">${esc(tag)}</span>` : ""}</span>
+      <span class="du">${d.ready ? `${fmtSize(used)} used of ${fmtSize(d.total)}` : ""}</span>
+      ${d.ready ? `<span class="meter"><i style="width:${d.total ? (used / d.total * 100).toFixed(1) : 0}%;background:${used / d.total > 0.9 ? "#eb6263" : "#338ced"}"></i></span>` : ""}
+    </label>`;
+  }).join("");
+  updateScanButton();
+}
+function updateScanButton() {
+  const n = $("driveList").querySelectorAll("input:checked").length;
+  $("btnScan").disabled = n === 0;
+  $("btnScan").textContent = n > 1 ? `Scan ${n} drives` : n === 1 ? "Scan this drive" : "Pick a drive";
+}
+$("driveList").addEventListener("change", updateScanButton);
+$("savedBox").addEventListener("click", async (e) => {
+  if (e.target.id !== "btnLoad") return;
+  try { await api("/api/load"); showProgress(true); poll(); } catch (err) { toast(err.message); }
+});
+$("btnScan").addEventListener("click", async () => {
+  const roots = [...$("driveList").querySelectorAll("input:checked")].map(x => x.value);
+  if (!roots.length) return;
+  try {
+    await api("/api/scan?drives=" + encodeURIComponent(roots.join("|")));
+    showProgress(false); poll();
+  } catch (e) { toast("Couldn't start: " + e.message); }
+});
+$("btnBack").addEventListener("click", hideOverlay);
+$("btnRescan").addEventListener("click", showStart);
+$("btnCancel").addEventListener("click", async () => { try { await api("/api/cancel"); } catch (e) { } });
+$("btnQuit").addEventListener("click", async () => {
+  try { await api("/api/quit"); } catch (e) { }
+  showMessage("Disk Bubbles has stopped", "You can close this tab. To use it again, double-click DiskBubbles.bat.", []);
+  S.stopped = true;
+});
+
+function showProgress(loading) {
+  showCard("progCard");
+  $("progTitle").textContent = loading ? "Opening last scan…" : "Scanning…";
+  $("progSub").textContent = loading ? "This only takes a moment." : "Big drives can take a few minutes. You can leave this running.";
+  $("progBar").classList.toggle("indet", loading);
+  $("progBar").firstElementChild.style.width = "0%";
+  $("progPct").textContent = "";
+  $("btnCancel").style.display = loading ? "none" : "";
+  for (const id of ["sFiles", "sDirs"]) $(id).textContent = "0";
+  $("sBytes").textContent = "0 B"; $("sCurrent").innerHTML = "&nbsp;";
+}
+
+function showMessage(title, text, actions) {
+  showCard("msgCard");
+  $("msgTitle").textContent = title;
+  $("msgText").innerHTML = text;
+  $("msgActions").innerHTML = actions.map((a, i) => `<button class="btn ${i === actions.length - 1 ? "primary" : ""}" data-a="${i}">${esc(a.label)}</button>`).join("");
+  $("msgActions").onclick = (e) => { const b = e.target.closest("[data-a]"); if (b) actions[+b.dataset.a].fn(); };
+}
+
+function lostConnection() {
+  if (S.stopped) return;
+  S.stopped = true;
+  showMessage("Disk Bubbles isn't running", "The little helper window was closed, so this page can't load anything. Double-click <b>DiskBubbles.bat</b> to start it again.", []);
+}
+
+async function poll() {
+  if (S.polling) return;
+  S.polling = true;
+  try {
+    for (;;) {
+      let st;
+      try { st = await api("/api/status"); } catch (e) { return; }
+      if (st.state === "scanning" || st.state === "finishing") {
+        $("progTitle").textContent = st.state === "finishing" ? "Putting it together…" : "Scanning…";
+        $("sFiles").textContent = fmtNum(st.files);
+        $("sDirs").textContent = fmtNum(st.dirs);
+        $("sBytes").textContent = fmtSize(st.bytes);
+        $("sCurrent").textContent = "\u200e" + (st.current || " ") + "\u200e";
+        const p = st.target > 0 ? Math.min(99, st.bytes / st.target * 100) : 0;
+        $("progBar").classList.toggle("indet", !(st.target > 0));
+        $("progBar").firstElementChild.style.width = p.toFixed(1) + "%";
+        $("progPct").textContent = st.target > 0 ? `About ${p.toFixed(0)}% · ${fmtElapsed(st.elapsed)} so far` : fmtElapsed(st.elapsed) + " so far";
+      } else if (st.state === "loading") {
+        // keep waiting
+      } else if (st.state === "done") {
+        hideOverlay();
+        S.view = null;
+        await navigate(0);
+        if (st.save === "" || st.save === "saving") toast("Scan finished. It's saved, so next time you can open it instantly.");
+        return;
+      } else if (st.state === "cancelled") {
+        S.view = null; S.balls = []; S.groups = [];
+        showStart(); toast("Scan cancelled"); return;
+      } else if (st.state === "error") {
+        showMessage("Something went wrong", esc(st.error || "Unknown error"), [{ label: "Back", fn: showStart }]);
+        return;
+      } else { showStart(); return; }
+      await new Promise(r => setTimeout(r, 400));
+    }
+  } finally { S.polling = false; }
+}
+
+async function boot() {
+  deco();
+  resize();
+  requestAnimationFrame((t) => { last = t; frame(t); });
+  if (DEMO) {
+    document.title = "Disk Bubbles · demo";
+    for (const id of ["btnRescan", "btnQuit"]) $(id).hidden = true;
+    for (const id of ["btnGames", "btnDownload", "demoBadge"]) $(id).hidden = false;
+    try { DEMO_DATA = await (await fetch("demo-data.json")).json(); }
+    catch (e) { showMessage("Couldn't load the demo", "Try reloading the page.", []); return; }
+    hideOverlay();
+    navigate(0);
+    return;
+  }
+  let info;
+  try { info = await api("/api/info"); } catch (e) { return; }
+  if (info.state === "done") { hideOverlay(); navigate(0); }
+  else if (info.state === "scanning" || info.state === "finishing" || info.state === "loading") { showProgress(info.state === "loading"); poll(); }
+  else showStart();
+}
+boot();
+</script>
+</body>
+</html>
